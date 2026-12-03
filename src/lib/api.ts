@@ -5,17 +5,22 @@ import { openPath, openUrl } from "@tauri-apps/plugin-opener";
 import type {
   AddonFlagsPatch,
   AppSettings,
+  BackupRecord,
+  BackupScope,
   BatchUpdateResult,
   DownloadTarget,
   GameFlavor,
+  GoogleDriveStatus,
   InstalledAddon,
   Note,
   ProviderKind,
   ReleaseChannel,
+  RestoreResult,
   SaveNoteRequest,
   SearchResponse,
   UpdateCheckSummary,
   WowInstallation,
+  WtfSummary,
 } from "./types";
 
 export function isTauriRuntime(): boolean {
@@ -126,6 +131,72 @@ export const api = {
     invoke("save_settings", { settings }),
 
   getDataDir: (): Promise<string> => invoke("get_data_dir"),
+
+  // SavedVariables / WTF Backups & Google Drive Sync (user-initiated)
+  getLocalBackupDir: (): Promise<string> => invoke("get_local_backup_dir"),
+
+  inspectTargetWtf: (installationId: string): Promise<WtfSummary> =>
+    invoke("inspect_target_wtf", { installationId }),
+
+  listLocalBackups: (
+    target?: DownloadTarget | null
+  ): Promise<BackupRecord[]> =>
+    invoke("list_local_backups", { target: target ?? null }),
+
+  createLocalBackup: (
+    installationId: string,
+    scope: BackupScope,
+    label: string
+  ): Promise<BackupRecord> =>
+    invoke("create_local_backup", { installationId, scope, label }),
+
+  restoreLocalBackup: (
+    installationId: string,
+    backupId: string
+  ): Promise<RestoreResult> =>
+    invoke("restore_local_backup", { installationId, backupId }),
+
+  deleteLocalBackup: (backupId: string): Promise<void> =>
+    invoke("delete_local_backup", { backupId }),
+
+  getGdriveStatus: (): Promise<GoogleDriveStatus> =>
+    invoke("get_gdrive_status"),
+
+  saveGdriveConfig: (
+    clientId: string,
+    clientSecret?: string | null
+  ): Promise<GoogleDriveStatus> =>
+    invoke("save_gdrive_config", {
+      clientId,
+      clientSecret: clientSecret ?? null,
+    }),
+
+  connectGoogleDrive: (): Promise<GoogleDriveStatus> =>
+    invoke("connect_google_drive"),
+
+  disconnectGoogleDrive: (): Promise<GoogleDriveStatus> =>
+    invoke("disconnect_google_drive"),
+
+  listGdriveBackups: (
+    target?: DownloadTarget | null
+  ): Promise<BackupRecord[]> =>
+    invoke("list_gdrive_backups", { target: target ?? null }),
+
+  uploadGdriveBackup: (
+    installationId: string,
+    scope: BackupScope,
+    label: string
+  ): Promise<BackupRecord> =>
+    invoke("upload_gdrive_backup", { installationId, scope, label }),
+
+  restoreGdriveBackup: (
+    installationId: string,
+    fileId: string
+  ): Promise<RestoreResult> =>
+    invoke("restore_gdrive_backup", { installationId, fileId }),
+
+  deleteGdriveBackup: (fileId: string): Promise<void> =>
+    invoke("delete_gdrive_backup", { fileId }),
 
   // OS helpers
   pickFolder: async (title = "Select World of Warcraft Folder"): Promise<string | null> => {

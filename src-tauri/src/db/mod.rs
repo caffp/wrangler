@@ -7,8 +7,9 @@ use uuid::Uuid;
 
 use crate::error::{AppResult, WranglerError};
 use crate::models::{
-    AddonFlagsPatch, AddonStatus, AppSettings, DownloadTarget, GameFlavor, InstalledAddon, Note,
-    ProviderKind, ReleaseChannel, SaveNoteRequest, TocMetadata, WowInstallation,
+    AddonFlagsPatch, AddonStatus, AppSettings, DownloadTarget, GameFlavor, GoogleDriveCredentials,
+    InstalledAddon, Note, ProviderKind, ReleaseChannel, SaveNoteRequest, TocMetadata,
+    WowInstallation,
 };
 
 pub struct Database {
@@ -655,6 +656,35 @@ impl Database {
         let mut settings = self.get_settings()?;
         settings.active_target = target;
         self.save_settings(&settings)
+    }
+
+    pub fn get_gdrive_credentials(&self) -> AppResult<GoogleDriveCredentials> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let val: Option<String> = conn
+            .query_row(
+                "SELECT value_json FROM settings WHERE key = 'gdrive_credentials'",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        match val {
+            Some(json) => Ok(serde_json::from_str(&json).unwrap_or_default()),
+            None => Ok(GoogleDriveCredentials::default()),
+        }
+    }
+
+    pub fn save_gdrive_credentials(
+        &self,
+        creds: &GoogleDriveCredentials,
+    ) -> AppResult<GoogleDriveCredentials> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let json = serde_json::to_string(creds)?;
+        conn.execute(
+            "INSERT INTO settings (key, value_json) VALUES ('gdrive_credentials', ?1)
+             ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json",
+            params![&json],
+        )?;
+        Ok(creds.clone())
     }
 }
 

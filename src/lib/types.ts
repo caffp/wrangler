@@ -159,6 +159,45 @@ export interface AppSettings {
   wagoToken: string | null;
   defaultReleaseChannel: ReleaseChannel;
   activeTarget: DownloadTarget;
+  localBackupDir: string | null;
+}
+
+export type BackupScope = "saved_variables_only" | "full_wtf";
+
+export interface WtfSummary {
+  exists: boolean;
+  wtfPath: string;
+  savedVariablesFiles: number;
+  totalFiles: number;
+  totalBytes: number;
+}
+
+export interface BackupRecord {
+  id: string;
+  filename: string;
+  label: string;
+  target: DownloadTarget;
+  scope: BackupScope;
+  source: "local" | "google_drive";
+  sizeBytes: number;
+  fileCount: number | null;
+  createdAt: string;
+  localPath: string | null;
+}
+
+export interface RestoreResult {
+  restoredFiles: number;
+  wtfPath: string;
+  safetyBackupPath: string | null;
+}
+
+export interface GoogleDriveStatus {
+  connected: boolean;
+  hasClientId: boolean;
+  clientId: string | null;
+  hasClientSecret: boolean;
+  email: string | null;
+  folderName: string;
 }
 
 export interface AddonFlagsPatch {

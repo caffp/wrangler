@@ -32,6 +32,8 @@ futures = "0.3"
 tempfile = "3"
 dirs = "5"
 log = "0.4"
+sha2 = "0.10"
+base64 = "0.22"
 
 [dev-dependencies]
 wiremock = "0.6"

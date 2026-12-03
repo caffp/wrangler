@@ -426,6 +426,8 @@ pub struct AppSettings {
     pub default_release_channel: ReleaseChannel,
     #[serde(default)]
     pub active_target: DownloadTarget,
+    #[serde(default)]
+    pub local_backup_dir: Option<String>,
 }
 
 impl Default for AppSettings {
@@ -443,8 +445,101 @@ impl Default for AppSettings {
             wago_token: None,
             default_release_channel: ReleaseChannel::Stable,
             active_target: DownloadTarget::WowRetail,
+            local_backup_dir: None,
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum BackupScope {
+    #[default]
+    SavedVariablesOnly,
+    FullWtf,
+}
+
+impl BackupScope {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            BackupScope::SavedVariablesOnly => "saved_variables_only",
+            BackupScope::FullWtf => "full_wtf",
+        }
+    }
+
+    pub fn from_str_lossy(s: &str) -> Self {
+        match s {
+            "full_wtf" => BackupScope::FullWtf,
+            _ => BackupScope::SavedVariablesOnly,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WtfSummary {
+    pub exists: bool,
+    pub wtf_path: String,
+    pub saved_variables_files: usize,
+    pub total_files: usize,
+    pub total_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupManifest {
+    pub target: DownloadTarget,
+    pub flavor: GameFlavor,
+    pub scope: BackupScope,
+    pub label: String,
+    pub created_at: String,
+    pub file_count: usize,
+    pub app_version: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupRecord {
+    pub id: String,
+    pub filename: String,
+    pub label: String,
+    pub target: DownloadTarget,
+    pub scope: BackupScope,
+    pub source: String, // "local" | "google_drive"
+    pub size_bytes: u64,
+    pub file_count: Option<usize>,
+    pub created_at: String,
+    pub local_path: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RestoreResult {
+    pub restored_files: usize,
+    pub wtf_path: String,
+    pub safety_backup_path: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GoogleDriveCredentials {
+    pub client_id: Option<String>,
+    pub client_secret: Option<String>,
+    pub access_token: Option<String>,
+    pub refresh_token: Option<String>,
+    pub expires_at: Option<String>,
+    pub connected_email: Option<String>,
+    pub backup_folder_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GoogleDriveStatus {
+    pub connected: bool,
+    pub has_client_id: bool,
+    pub client_id: Option<String>,
+    pub has_client_secret: bool,
+    pub email: Option<String>,
+    pub folder_name: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -76,11 +76,26 @@ describe("Wrangler UI, 3 Download Targets & Manual-Only Guarantees", () => {
       "wow_classic"
     );
 
+    // Backups view inherits WoW Classic and never polls Google Drive automatically
+    const gdriveListSpy = vi.spyOn(api, "listGdriveBackups");
+    fireEvent.click(screen.getByRole("button", { name: /Backups/i }));
+    expect(
+      screen.getByRole("heading", { name: "Addon Variable Backups" })
+    ).toBeInTheDocument();
+    expect((screen.getByLabelText("WoW Version") as HTMLSelectElement).value).toBe(
+      "wow_classic"
+    );
+    expect(screen.getByText(/Google Drive Cloud Sync/i)).toBeInTheDocument();
+    expect(gdriveListSpy).not.toHaveBeenCalled();
+    gdriveListSpy.mockRestore();
+
     fireEvent.click(screen.getByRole("button", { name: /Settings/i }));
     expect((screen.getByLabelText("Active Target") as HTMLSelectElement).value).toBe(
       "wow_classic"
     );
-    expect(screen.getByText(/Download Targets \(WoW Retail, WoW Classic, WoW Forever\)/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Download Targets \(WoW Retail, WoW Classic, WoW Forever\)/i)
+    ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /My Addons/i }));
     expect((screen.getByLabelText("WoW Version") as HTMLSelectElement).value).toBe(

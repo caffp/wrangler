@@ -6,8 +6,11 @@ import {
   findInstallationForTarget,
   type AddonFlagsPatch,
   type AppSettings,
+  type BackupRecord,
+  type BackupScope,
   type DownloadTarget,
   type GameFlavor,
+  type GoogleDriveStatus,
   type InstalledAddon,
   type Note,
   type ProviderError,
@@ -16,9 +19,10 @@ import {
   type SearchResult,
   type UpdateCheckSummary,
   type WowInstallation,
+  type WtfSummary,
 } from "../lib/types";
 
-export type NavView = "addons" | "discover" | "notes" | "settings";
+export type NavView = "addons" | "discover" | "backups" | "notes" | "settings";
 
 export interface Toast {
   id: string;
@@ -50,10 +54,20 @@ function writeStoredTarget(target: DownloadTarget) {
   }
 }
 
+const DEFAULT_GDRIVE_STATUS: GoogleDriveStatus = {
+  connected: false,
+  hasClientId: false,
+  clientId: null,
+  hasClientSecret: false,
+  email: null,
+  folderName: "Wrangler Backups",
+};
+
 interface AppStore {
   activeView: NavView;
   bootstrapped: boolean;
   dataDir: string;
+  localBackupDir: string;
 
   activeTarget: DownloadTarget;
   installations: WowInstallation[];
@@ -76,6 +90,18 @@ interface AppStore {
   hasSearched: boolean;
   installingKeys: Record<string, boolean>;
 
+  // Backups & Google Drive Sync state (strictly user-initiated)
+  wtfSummary: WtfSummary | null;
+  localBackups: BackupRecord[];
+  gdriveStatus: GoogleDriveStatus;
+  gdriveBackups: BackupRecord[];
+  gdriveFetchedOnce: boolean;
+  loadingLocalBackups: boolean;
+  creatingBackup: boolean;
+  syncingDrive: boolean;
+  connectingDrive: boolean;
+  restoringBackupId: string | null;
+
   // Notes state
   notes: Note[];
   selectedNoteId: string | null;
@@ -96,7 +122,7 @@ interface AppStore {
   setActiveTarget: (target: DownloadTarget) => Promise<void>;
   setDownloadTargetFolder: (target: DownloadTarget, path: string) => Promise<void>;
 
-  // Local-only startup & disk actions (NEVER triggers network update checks)
+  // Local-only startup & disk actions (NEVER triggers network calls)
   bootstrap: () => Promise<void>;
   selectInstallation: (installationId: string) => Promise<void>;
   detectInstallations: () => Promise<void>;
@@ -110,13 +136,27 @@ interface AppStore {
   updateAddonFlags: (addonId: string, patch: AddonFlagsPatch) => Promise<void>;
   uninstallAddon: (addonId: string) => Promise<void>;
 
-  // Explicitly user-initiated network actions
+  // Explicitly user-initiated addon network actions
   checkUpdatesForActive: () => Promise<void>;
   updateSingleAddon: (addonId: string) => Promise<void>;
   updateAllAvailable: () => Promise<void>;
   runSearch: (query?: string, provider?: ProviderKind | null) => Promise<void>;
   installFromSearch: (result: SearchResult) => Promise<void>;
   installFromUrl: (url: string) => Promise<void>;
+
+  // Backups & Google Drive Sync (user-initiated)
+  refreshLocalBackups: () => Promise<void>;
+  createLocalBackup: (scope: BackupScope, label: string) => Promise<void>;
+  restoreLocalBackup: (backupId: string) => Promise<void>;
+  deleteLocalBackup: (backupId: string) => Promise<void>;
+  setCustomLocalBackupDir: (path: string | null) => Promise<void>;
+  saveGdriveConfig: (clientId: string, clientSecret?: string | null) => Promise<void>;
+  connectGoogleDrive: () => Promise<void>;
+  disconnectGoogleDrive: () => Promise<void>;
+  refreshGdriveBackups: () => Promise<void>;
+  uploadGdriveBackup: (scope: BackupScope, label: string) => Promise<void>;
+  restoreGdriveBackup: (fileId: string) => Promise<void>;
+  deleteGdriveBackup: (fileId: string) => Promise<void>;
 
   // Notes & Settings
   refreshNotes: () => Promise<void>;
@@ -138,6 +178,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   wagoToken: null,
   defaultReleaseChannel: "stable",
   activeTarget: "wow_retail",
+  localBackupDir: null,
 };
 
 function applyThemeToDocument(theme: AppSettings["theme"]) {
@@ -157,6 +198,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
   activeView: "addons",
   bootstrapped: false,
   dataDir: "",
+  localBackupDir: "",
 
   activeTarget: readStoredTarget(),
   installations: [],
@@ -177,6 +219,17 @@ export const useAppStore = create<AppStore>((set, get) => ({
   searching: false,
   hasSearched: false,
   installingKeys: {},
+
+  wtfSummary: null,
+  localBackups: [],
+  gdriveStatus: DEFAULT_GDRIVE_STATUS,
+  gdriveBackups: [],
+  gdriveFetchedOnce: false,
+  loadingLocalBackups: false,
+  creatingBackup: false,
+  syncingDrive: false,
+  connectingDrive: false,
+  restoringBackupId: null,
 
   notes: [],
   selectedNoteId: null,
@@ -211,10 +264,16 @@ export const useAppStore = create<AppStore>((set, get) => ({
       activeInstallationId: matching?.id ?? null,
       selectedAddonId: null,
       lastCheckSummary: null,
+      wtfSummary: null,
       settings: { ...s.settings, activeTarget: target },
-      // Clear stale search results when switching WoW versions to avoid cross-version installs
       ...(prevTarget !== target
-        ? { searchResults: [], searchErrors: [], hasSearched: false }
+        ? {
+            searchResults: [],
+            searchErrors: [],
+            hasSearched: false,
+            gdriveBackups: [],
+            gdriveFetchedOnce: false,
+          }
         : {}),
       ...(matching ? {} : { addons: [] }),
     }));
@@ -228,6 +287,9 @@ export const useAppStore = create<AppStore>((set, get) => ({
         set({ addons });
       } else {
         set({ addons: [] });
+      }
+      if (get().activeView === "backups") {
+        await get().refreshLocalBackups();
       }
     } catch (err) {
       get().pushToast(`Could not switch WoW version: ${String(err)}`, "error");
@@ -250,6 +312,9 @@ export const useAppStore = create<AppStore>((set, get) => ({
           ? { activeInstallationId: updatedInst.id, addons }
           : {}),
       });
+      if (isCurrentTarget && get().activeView === "backups") {
+        await get().refreshLocalBackups();
+      }
       get().pushToast(
         `Configured ${DOWNLOAD_TARGET_META[target].label} download folder and scanned disk`,
         "success"
@@ -278,12 +343,15 @@ export const useAppStore = create<AppStore>((set, get) => ({
 
     try {
       // Strictly local SQLite + local disk read. ZERO network requests on startup.
-      const [settings, installations, notes, dataDir] = await Promise.all([
-        api.getSettings(),
-        api.listInstallations(),
-        api.listNotes(),
-        api.getDataDir(),
-      ]);
+      const [settings, installations, notes, dataDir, localBackupDir, gdriveStatus] =
+        await Promise.all([
+          api.getSettings(),
+          api.listInstallations(),
+          api.listNotes(),
+          api.getDataDir(),
+          api.getLocalBackupDir(),
+          api.getGdriveStatus(),
+        ]);
 
       applyThemeToDocument(settings.theme);
 
@@ -317,6 +385,8 @@ export const useAppStore = create<AppStore>((set, get) => ({
         notes,
         selectedNoteId: notes[0]?.id ?? null,
         dataDir,
+        localBackupDir,
+        gdriveStatus,
         bootstrapped: true,
       });
     } catch (err) {
@@ -630,6 +700,208 @@ export const useAppStore = create<AppStore>((set, get) => ({
       "success"
     );
   },
+
+  // ── Backups & Google Drive Sync ────────────────────────────────────────────
+
+  refreshLocalBackups: async () => {
+    if (!isTauriRuntime()) return;
+    const target = get().activeTarget;
+    const activeInst = findInstallationForTarget(get().installations, target);
+    set({ loadingLocalBackups: true });
+    try {
+      const [localBackups, localBackupDir, wtfSummary] = await Promise.all([
+        api.listLocalBackups(target),
+        api.getLocalBackupDir(),
+        activeInst ? api.inspectTargetWtf(activeInst.id) : Promise.resolve(null),
+      ]);
+      set({
+        localBackups,
+        localBackupDir,
+        wtfSummary,
+        loadingLocalBackups: false,
+      });
+    } catch (err) {
+      set({ loadingLocalBackups: false });
+      get().pushToast(`Could not inspect local backups: ${String(err)}`, "error");
+    }
+  },
+
+  createLocalBackup: async (scope, label) => {
+    const target = get().activeTarget;
+    const activeInst = findInstallationForTarget(get().installations, target);
+    if (!activeInst || !isTauriRuntime()) return;
+    set({ creatingBackup: true });
+    try {
+      const created = await api.createLocalBackup(activeInst.id, scope, label);
+      const localBackups = await api.listLocalBackups(target);
+      set({ localBackups, creatingBackup: false });
+      get().pushToast(
+        `Saved local backup "${created.label}" (${created.fileCount ?? 0} files)`,
+        "success"
+      );
+    } catch (err) {
+      set({ creatingBackup: false });
+      get().pushToast(`Backup failed: ${String(err)}`, "error");
+    }
+  },
+
+  restoreLocalBackup: async (backupId) => {
+    const target = get().activeTarget;
+    const activeInst = findInstallationForTarget(get().installations, target);
+    if (!activeInst || !isTauriRuntime()) return;
+    set({ restoringBackupId: backupId });
+    try {
+      const result = await api.restoreLocalBackup(activeInst.id, backupId);
+      const localBackups = await api.listLocalBackups(target);
+      set({ localBackups, restoringBackupId: null });
+      get().pushToast(
+        `Restored ${result.restoredFiles} file(s) to ${DOWNLOAD_TARGET_META[target].label} (safety snapshot saved)`,
+        "success"
+      );
+    } catch (err) {
+      set({ restoringBackupId: null });
+      get().pushToast(`Restore failed: ${String(err)}`, "error");
+    }
+  },
+
+  deleteLocalBackup: async (backupId) => {
+    if (!isTauriRuntime()) return;
+    try {
+      await api.deleteLocalBackup(backupId);
+      const localBackups = await api.listLocalBackups(get().activeTarget);
+      set({ localBackups });
+      get().pushToast("Deleted local backup", "info");
+    } catch (err) {
+      get().pushToast(`Delete failed: ${String(err)}`, "error");
+    }
+  },
+
+  setCustomLocalBackupDir: async (path) => {
+    const nextSettings: AppSettings = {
+      ...get().settings,
+      localBackupDir: path,
+    };
+    await get().saveSettings(nextSettings);
+    if (isTauriRuntime()) {
+      await get().refreshLocalBackups();
+    }
+  },
+
+  saveGdriveConfig: async (clientId, clientSecret) => {
+    if (!isTauriRuntime()) return;
+    try {
+      const gdriveStatus = await api.saveGdriveConfig(clientId, clientSecret);
+      set({ gdriveStatus });
+      get().pushToast("Saved Google Drive OAuth credentials locally", "success");
+    } catch (err) {
+      get().pushToast(`Could not save credentials: ${String(err)}`, "error");
+    }
+  },
+
+  connectGoogleDrive: async () => {
+    if (!isTauriRuntime()) return;
+    set({ connectingDrive: true });
+    try {
+      const gdriveStatus = await api.connectGoogleDrive();
+      set({ gdriveStatus, connectingDrive: false });
+      get().pushToast(
+        `Connected Google Drive${gdriveStatus.email ? ` (${gdriveStatus.email})` : ""}`,
+        "success"
+      );
+    } catch (err) {
+      set({ connectingDrive: false });
+      get().pushToast(`Google Drive sign-in failed: ${String(err)}`, "error");
+    }
+  },
+
+  disconnectGoogleDrive: async () => {
+    if (!isTauriRuntime()) return;
+    try {
+      const gdriveStatus = await api.disconnectGoogleDrive();
+      set({
+        gdriveStatus,
+        gdriveBackups: [],
+        gdriveFetchedOnce: false,
+      });
+      get().pushToast("Disconnected Google Drive and cleared local tokens", "info");
+    } catch (err) {
+      get().pushToast(`Disconnect failed: ${String(err)}`, "error");
+    }
+  },
+
+  refreshGdriveBackups: async () => {
+    if (!isTauriRuntime()) return;
+    set({ syncingDrive: true });
+    try {
+      const gdriveBackups = await api.listGdriveBackups(get().activeTarget);
+      set({
+        gdriveBackups,
+        gdriveFetchedOnce: true,
+        syncingDrive: false,
+      });
+    } catch (err) {
+      set({ syncingDrive: false });
+      get().pushToast(`Could not list Google Drive backups: ${String(err)}`, "error");
+    }
+  },
+
+  uploadGdriveBackup: async (scope, label) => {
+    const target = get().activeTarget;
+    const activeInst = findInstallationForTarget(get().installations, target);
+    if (!activeInst || !isTauriRuntime()) return;
+    set({ syncingDrive: true });
+    try {
+      const uploaded = await api.uploadGdriveBackup(activeInst.id, scope, label);
+      const gdriveBackups = await api.listGdriveBackups(target);
+      set({
+        gdriveBackups,
+        gdriveFetchedOnce: true,
+        syncingDrive: false,
+      });
+      get().pushToast(
+        `Uploaded "${uploaded.label}" to Google Drive (${DOWNLOAD_TARGET_META[target].label})`,
+        "success"
+      );
+    } catch (err) {
+      set({ syncingDrive: false });
+      get().pushToast(`Google Drive upload failed: ${String(err)}`, "error");
+    }
+  },
+
+  restoreGdriveBackup: async (fileId) => {
+    const target = get().activeTarget;
+    const activeInst = findInstallationForTarget(get().installations, target);
+    if (!activeInst || !isTauriRuntime()) return;
+    set({ restoringBackupId: fileId });
+    try {
+      const result = await api.restoreGdriveBackup(activeInst.id, fileId);
+      const localBackups = await api.listLocalBackups(target);
+      set({ localBackups, restoringBackupId: null });
+      get().pushToast(
+        `Restored ${result.restoredFiles} file(s) from Google Drive (local safety snapshot saved)`,
+        "success"
+      );
+    } catch (err) {
+      set({ restoringBackupId: null });
+      get().pushToast(`Cloud restore failed: ${String(err)}`, "error");
+    }
+  },
+
+  deleteGdriveBackup: async (fileId) => {
+    if (!isTauriRuntime()) return;
+    set({ syncingDrive: true });
+    try {
+      await api.deleteGdriveBackup(fileId);
+      const gdriveBackups = await api.listGdriveBackups(get().activeTarget);
+      set({ gdriveBackups, syncingDrive: false });
+      get().pushToast("Deleted backup from Google Drive", "info");
+    } catch (err) {
+      set({ syncingDrive: false });
+      get().pushToast(`Cloud delete failed: ${String(err)}`, "error");
+    }
+  },
+
+  // ── Notes & Settings ───────────────────────────────────────────────────────
 
   refreshNotes: async () => {
     if (!isTauriRuntime()) return;

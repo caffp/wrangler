@@ -17,7 +17,8 @@ An ad-free, user-controlled **World of Warcraft** addon manager for **Windows 11
   - **GitHub Releases** (`api.github.com`) — flavor-aware `.zip` asset selection & optional PAT for higher rate limits
   - **Wago Addons** (`addons.wago.io`) — optional user API token in Settings for `X-Wago-ID` matching & search
   - **Direct URL Install** — paste a GitHub repo, WoWInterface page, TukUI link, or direct `.zip` URL
-- **3 Persistent Download Targets**: Dedicated download folders and a synchronized WoW version dropdown (**WoW Retail**, **WoW Classic**, and **WoW Forever**) that persists across **My Addons**, **Discover**, **Install from URL**, **Notes**, **Settings**, and app restarts.
+- **3 Persistent Download Targets**: Dedicated download folders and a synchronized WoW version dropdown (**WoW Retail**, **WoW Classic**, and **WoW Forever**) that persists across **My Addons**, **Discover**, **Backups**, **Install from URL**, **Notes**, **Settings**, and app restarts.
+- **Free Ad-Free Google Drive & Local Addon Variable Sync**: Back up and restore `WTF/SavedVariables` (or full `WTF` including macros & keybinds) directly to your own Google Drive (`Wrangler Backups` folder via direct OAuth 2.0 PKCE loopback & `drive.file` scope — zero third-party servers, zero telemetry) or to any local / Google Drive for Desktop synced folder, with automatic pre-restore safety snapshots.
 - **Safe Extraction & Uninstall**: Zip-slip path validation, automatic multi-folder addon grouping (e.g., `ElvUI` + `ElvUI_Options` + `ElvUI_Libraries`), and **never touches `WTF/SavedVariables`**.
 - **Notes & Scratchpad**: Split-view Markdown editor with live preview, Lua & `/macro` snippet buttons, tags, pinning, and per-addon linked notes.
 

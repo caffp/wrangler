@@ -3,16 +3,19 @@ pub mod db;
 pub mod error;
 pub mod models;
 pub mod providers;
+pub mod sync;
 pub mod wow;
 
 use std::path::PathBuf;
 
 use db::Database;
 use providers::Aggregator;
+use sync::gdrive::GoogleDriveClient;
 
 pub struct AppState {
     pub db: Database,
     pub aggregator: Aggregator,
+    pub gdrive: GoogleDriveClient,
     pub data_dir: String,
 }
 
@@ -32,11 +35,12 @@ pub fn run() {
     let state = AppState {
         db,
         aggregator: Aggregator::new(),
+        gdrive: GoogleDriveClient::new(),
         data_dir: data_dir.to_string_lossy().to_string(),
     };
 
     // NOTE: Wrangler intentionally starts NO background timers and makes ZERO
-    // automatic network requests on launch. All update checks are user-initiated.
+    // automatic network requests on launch. All update checks and cloud syncs are user-initiated.
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -65,6 +69,20 @@ pub fn run() {
             commands::get_settings,
             commands::save_settings,
             commands::get_data_dir,
+            commands::get_local_backup_dir,
+            commands::inspect_target_wtf,
+            commands::list_local_backups,
+            commands::create_local_backup,
+            commands::restore_local_backup,
+            commands::delete_local_backup,
+            commands::get_gdrive_status,
+            commands::save_gdrive_config,
+            commands::connect_google_drive,
+            commands::disconnect_google_drive,
+            commands::list_gdrive_backups,
+            commands::upload_gdrive_backup,
+            commands::restore_gdrive_backup,
+            commands::delete_gdrive_backup,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Wrangler");

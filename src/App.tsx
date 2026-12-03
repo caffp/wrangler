@@ -3,6 +3,7 @@ import { AddonDetailDrawer } from "./components/AddonDetailDrawer";
 import { Sidebar } from "./components/Sidebar";
 import { ToastStack } from "./components/ToastStack";
 import { useAppStore } from "./store/useAppStore";
+import { BackupsView } from "./views/BackupsView";
 import { DiscoverView } from "./views/DiscoverView";
 import { MyAddonsView } from "./views/MyAddonsView";
 import { NotesView } from "./views/NotesView";
@@ -22,6 +23,7 @@ export function App() {
       <main className="main-area">
         {activeView === "addons" && <MyAddonsView />}
         {activeView === "discover" && <DiscoverView />}
+        {activeView === "backups" && <BackupsView />}
         {activeView === "notes" && <NotesView />}
         {activeView === "settings" && <SettingsView />}
       </main>

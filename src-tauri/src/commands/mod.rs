@@ -1,19 +1,27 @@
-use std::path::Path;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 use chrono::Utc;
-use tauri::State;
+use tauri::{AppHandle, State};
+use tauri_plugin_opener::OpenerExt;
 use uuid::Uuid;
 
 use crate::error::{AppResult, WranglerError};
 use crate::models::{
-    AddonFlagsPatch, AddonStatus, AppSettings, DownloadTarget, GameFlavor, InstalledAddon, Note,
-    ProviderError, ProviderKind, ReleaseChannel, SaveNoteRequest, SearchResult, UpdateCheckSummary,
-    WowInstallation,
+    AddonFlagsPatch, AddonStatus, AppSettings, BackupRecord, BackupScope, DownloadTarget,
+    GameFlavor, GoogleDriveStatus, InstalledAddon, Note, ProviderError, ProviderKind,
+    ReleaseChannel, RestoreResult, SaveNoteRequest, SearchResult, UpdateCheckSummary,
+    WowInstallation, WtfSummary,
 };
+use crate::sync::gdrive::GoogleDriveClient;
 use crate::wow::installer::{extract_addon_zip, uninstall_addon_folders};
 use crate::wow::scanner::{
     detect_wow_installations, inspect_wow_path, resolve_target_path,
     scan_and_reconcile_installation,
+};
+use crate::wow::wtf::{
+    create_wtf_zip, inspect_wtf, list_local_backups as list_local_backup_files,
+    resolve_safe_local_backup, resolve_wtf_path, restore_wtf_zip, save_local_backup_file,
 };
 use crate::AppState;
 
@@ -459,4 +467,220 @@ pub fn save_settings(state: State<'_, AppState>, settings: AppSettings) -> AppRe
 #[tauri::command]
 pub fn get_data_dir(state: State<'_, AppState>) -> String {
     state.data_dir.clone()
+}
+
+// ── SavedVariables / WTF Backups & Google Drive Sync (Strictly User-Initiated) ─
+
+fn resolve_local_backup_dir(state: &AppState) -> PathBuf {
+    if let Ok(settings) = state.db.get_settings() {
+        if let Some(custom) = settings
+            .local_backup_dir
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            return PathBuf::from(custom);
+        }
+    }
+    PathBuf::from(&state.data_dir).join("backups")
+}
+
+#[tauri::command]
+pub fn get_local_backup_dir(state: State<'_, AppState>) -> String {
+    resolve_local_backup_dir(&state).to_string_lossy().to_string()
+}
+
+#[tauri::command]
+pub fn inspect_target_wtf(
+    state: State<'_, AppState>,
+    installation_id: String,
+) -> AppResult<WtfSummary> {
+    let inst = state.db.get_installation(&installation_id)?;
+    inspect_wtf(Path::new(&inst.addons_path))
+}
+
+#[tauri::command]
+pub fn list_local_backups(
+    state: State<'_, AppState>,
+    target: Option<DownloadTarget>,
+) -> AppResult<Vec<BackupRecord>> {
+    let dir = resolve_local_backup_dir(&state);
+    list_local_backup_files(&dir, target)
+}
+
+#[tauri::command]
+pub fn create_local_backup(
+    state: State<'_, AppState>,
+    installation_id: String,
+    scope: BackupScope,
+    label: String,
+) -> AppResult<BackupRecord> {
+    let inst = state.db.get_installation(&installation_id)?;
+    let target = DownloadTarget::from_flavor(inst.flavor);
+    let wtf_dir = resolve_wtf_path(Path::new(&inst.addons_path));
+    let (zip_bytes, manifest) = create_wtf_zip(&wtf_dir, target, scope, &label)?;
+    let backup_dir = resolve_local_backup_dir(&state);
+    save_local_backup_file(&backup_dir, &zip_bytes, &manifest)
+}
+
+#[tauri::command]
+pub fn restore_local_backup(
+    state: State<'_, AppState>,
+    installation_id: String,
+    backup_id: String,
+) -> AppResult<RestoreResult> {
+    let inst = state.db.get_installation(&installation_id)?;
+    let target = DownloadTarget::from_flavor(inst.flavor);
+    let wtf_dir = resolve_wtf_path(Path::new(&inst.addons_path));
+    let backup_dir = resolve_local_backup_dir(&state);
+    let zip_path = resolve_safe_local_backup(&backup_dir, &backup_id)?;
+    if !zip_path.exists() {
+        return Err(WranglerError::NotFound(format!(
+            "Local backup not found: {backup_id}"
+        )));
+    }
+    let bytes = fs::read(&zip_path)?;
+    restore_wtf_zip(&bytes, &wtf_dir, &backup_dir, target)
+}
+
+#[tauri::command]
+pub fn delete_local_backup(state: State<'_, AppState>, backup_id: String) -> AppResult<()> {
+    let backup_dir = resolve_local_backup_dir(&state);
+    let zip_path = resolve_safe_local_backup(&backup_dir, &backup_id)?;
+    if zip_path.exists() {
+        fs::remove_file(&zip_path)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn get_gdrive_status(state: State<'_, AppState>) -> AppResult<GoogleDriveStatus> {
+    let creds = state.db.get_gdrive_credentials()?;
+    Ok(GoogleDriveClient::status_from_creds(&creds))
+}
+
+#[tauri::command]
+pub fn save_gdrive_config(
+    state: State<'_, AppState>,
+    client_id: String,
+    client_secret: Option<String>,
+) -> AppResult<GoogleDriveStatus> {
+    let mut creds = state.db.get_gdrive_credentials()?;
+    let trimmed_id = client_id.trim();
+    creds.client_id = if trimmed_id.is_empty() {
+        None
+    } else {
+        Some(trimmed_id.to_string())
+    };
+    if let Some(secret) = client_secret {
+        let trimmed_secret = secret.trim();
+        creds.client_secret = if trimmed_secret.is_empty() {
+            None
+        } else {
+            Some(trimmed_secret.to_string())
+        };
+    }
+    let saved = state.db.save_gdrive_credentials(&creds)?;
+    Ok(GoogleDriveClient::status_from_creds(&saved))
+}
+
+#[tauri::command]
+pub async fn connect_google_drive(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> AppResult<GoogleDriveStatus> {
+    let creds = state.db.get_gdrive_credentials()?;
+    let updated = state
+        .gdrive
+        .authenticate_loopback(creds, |auth_url| {
+            app.opener()
+                .open_url(auth_url, None::<&str>)
+                .map_err(|e| WranglerError::Provider {
+                    provider: "Google Drive".into(),
+                    message: format!("Could not open browser for Google sign-in: {e}"),
+                })
+        })
+        .await?;
+    let saved = state.db.save_gdrive_credentials(&updated)?;
+    Ok(GoogleDriveClient::status_from_creds(&saved))
+}
+
+#[tauri::command]
+pub fn disconnect_google_drive(state: State<'_, AppState>) -> AppResult<GoogleDriveStatus> {
+    let mut creds = state.db.get_gdrive_credentials()?;
+    creds.access_token = None;
+    creds.refresh_token = None;
+    creds.expires_at = None;
+    creds.connected_email = None;
+    creds.backup_folder_id = None;
+    let saved = state.db.save_gdrive_credentials(&creds)?;
+    Ok(GoogleDriveClient::status_from_creds(&saved))
+}
+
+#[tauri::command]
+pub async fn list_gdrive_backups(
+    state: State<'_, AppState>,
+    target: Option<DownloadTarget>,
+) -> AppResult<Vec<BackupRecord>> {
+    let mut creds = state.db.get_gdrive_credentials()?;
+    let token = state.gdrive.ensure_fresh_access_token(&mut creds).await?;
+    let folder_id = state.gdrive.ensure_backup_folder(&token, &mut creds).await?;
+    state.db.save_gdrive_credentials(&creds)?;
+    state
+        .gdrive
+        .list_backups(&token, &folder_id, target)
+        .await
+}
+
+#[tauri::command]
+pub async fn upload_gdrive_backup(
+    state: State<'_, AppState>,
+    installation_id: String,
+    scope: BackupScope,
+    label: String,
+) -> AppResult<BackupRecord> {
+    let inst = state.db.get_installation(&installation_id)?;
+    let target = DownloadTarget::from_flavor(inst.flavor);
+    let wtf_dir = resolve_wtf_path(Path::new(&inst.addons_path));
+    let (zip_bytes, manifest) = create_wtf_zip(&wtf_dir, target, scope, &label)?;
+
+    let mut creds = state.db.get_gdrive_credentials()?;
+    let token = state.gdrive.ensure_fresh_access_token(&mut creds).await?;
+    let folder_id = state.gdrive.ensure_backup_folder(&token, &mut creds).await?;
+    state.db.save_gdrive_credentials(&creds)?;
+
+    state
+        .gdrive
+        .upload_backup(&token, &folder_id, &zip_bytes, &manifest)
+        .await
+}
+
+#[tauri::command]
+pub async fn restore_gdrive_backup(
+    state: State<'_, AppState>,
+    installation_id: String,
+    file_id: String,
+) -> AppResult<RestoreResult> {
+    let inst = state.db.get_installation(&installation_id)?;
+    let target = DownloadTarget::from_flavor(inst.flavor);
+    let wtf_dir = resolve_wtf_path(Path::new(&inst.addons_path));
+    let safety_dir = resolve_local_backup_dir(&state);
+
+    let mut creds = state.db.get_gdrive_credentials()?;
+    let token = state.gdrive.ensure_fresh_access_token(&mut creds).await?;
+    state.db.save_gdrive_credentials(&creds)?;
+
+    let bytes = state.gdrive.download_backup(&token, &file_id).await?;
+    restore_wtf_zip(&bytes, &wtf_dir, &safety_dir, target)
+}
+
+#[tauri::command]
+pub async fn delete_gdrive_backup(
+    state: State<'_, AppState>,
+    file_id: String,
+) -> AppResult<()> {
+    let mut creds = state.db.get_gdrive_credentials()?;
+    let token = state.gdrive.ensure_fresh_access_token(&mut creds).await?;
+    state.db.save_gdrive_credentials(&creds)?;
+    state.gdrive.delete_backup(&token, &file_id).await
 }

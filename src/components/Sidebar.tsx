@@ -1,4 +1,5 @@
 import {
+  Cloud,
   Compass,
   FileText,
   Package,
@@ -41,6 +42,11 @@ export function Sidebar() {
       id: "discover",
       label: "Discover",
       icon: <Compass size={16} />,
+    },
+    {
+      id: "backups",
+      label: "Backups",
+      icon: <Cloud size={16} />,
     },
     {
       id: "notes",
