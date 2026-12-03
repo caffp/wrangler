@@ -1,0 +1,340 @@
+import { useEffect, useState } from "react";
+import {
+  FolderOpen,
+  FolderPlus,
+  FolderSearch,
+  KeyRound,
+  Save,
+  ShieldCheck,
+  Trash2,
+} from "lucide-react";
+import { api } from "../lib/api";
+import {
+  FLAVOR_LABELS,
+  PROVIDER_LABELS,
+  type AppSettings,
+  type ProviderKind,
+  type ReleaseChannel,
+} from "../lib/types";
+import { useAppStore } from "../store/useAppStore";
+
+const CONFIGURABLE_PROVIDERS: Array<{ id: ProviderKind; desc: string }> = [
+  {
+    id: "wow_up_hub",
+    desc: "Keyless community catalog indexing GitHub & GitLab WoW addons.",
+  },
+  {
+    id: "wow_interface",
+    desc: "Keyless WoWInterface (MMOUI) catalog & X-WoWI-ID matching.",
+  },
+  {
+    id: "tuk_ui",
+    desc: "Keyless TukUI, ElvUI, and community plugins.",
+  },
+  {
+    id: "git_hub",
+    desc: "Direct GitHub Releases with flavor-aware ZIP matching.",
+  },
+  {
+    id: "wago",
+    desc: "Wago Addons catalog & X-Wago-ID matching (requires personal Wago token).",
+  },
+];
+
+export function SettingsView() {
+  const installations = useAppStore((s) => s.installations);
+  const settings = useAppStore((s) => s.settings);
+  const dataDir = useAppStore((s) => s.dataDir);
+  const detectInstallations = useAppStore((s) => s.detectInstallations);
+  const addInstallationByPath = useAppStore((s) => s.addInstallationByPath);
+  const removeInstallation = useAppStore((s) => s.removeInstallation);
+  const saveSettings = useAppStore((s) => s.saveSettings);
+
+  const [draft, setDraft] = useState<AppSettings>(settings);
+
+  useEffect(() => {
+    setDraft(settings);
+  }, [settings]);
+
+  function toggleProvider(id: ProviderKind) {
+    setDraft((prev) => {
+      const exists = prev.enabledProviders.includes(id);
+      return {
+        ...prev,
+        enabledProviders: exists
+          ? prev.enabledProviders.filter((p) => p !== id)
+          : [...prev.enabledProviders, id],
+      };
+    });
+  }
+
+  async function handleAddFolder() {
+    const chosen = await api.pickFolder("Select World of Warcraft or AddOns Folder");
+    if (chosen) {
+      await addInstallationByPath(chosen);
+    }
+  }
+
+  async function handleSaveSettings(e: React.FormEvent) {
+    e.preventDefault();
+    await saveSettings({
+      ...draft,
+      githubToken: draft.githubToken?.trim() || null,
+      wagoToken: draft.wagoToken?.trim() || null,
+    });
+  }
+
+  return (
+    <>
+      <header className="view-header">
+        <div className="view-heading">
+          <h1>Settings</h1>
+          <div className="view-subtitle">
+            Manage WoW installations, addon sources, optional API tokens, and appearance
+          </div>
+        </div>
+      </header>
+
+      <div className="view-scroll">
+        <div className="settings-grid">
+          {/* Privacy & Manual Policy Banner */}
+          <section className="settings-section">
+            <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+              <ShieldCheck size={18} style={{ color: "var(--status-ok-fg)" }} />
+              <h2>Zero Ads • Strictly User-Initiated Updates</h2>
+            </div>
+            <p>
+              Wrangler never polls for updates on startup, never runs background timers, never
+              loads third-party ad SDKs, and never phones home. Network requests occur strictly
+              when you click <strong>Check for Updates</strong>, <strong>Search</strong>,{" "}
+              <strong>Install</strong>, or <strong>Update</strong>.
+            </p>
+          </section>
+
+          {/* WoW Installations */}
+          <section className="settings-section">
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 12,
+                flexWrap: "wrap",
+              }}
+            >
+              <div>
+                <h2>World of Warcraft Installations</h2>
+                <p>Configure Retail, Classic Progression, Classic Era, PTR, or custom folders.</p>
+              </div>
+              <div style={{ display: "flex", gap: 8 }}>
+                <button type="button" className="btn btn-sm" onClick={detectInstallations}>
+                  <FolderSearch size={14} />
+                  Auto-Detect
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={handleAddFolder}
+                >
+                  <FolderPlus size={14} />
+                  Add Folder
+                </button>
+              </div>
+            </div>
+
+            {installations.length === 0 ? (
+              <p>No installations configured yet.</p>
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                {installations.map((inst) => (
+                  <div key={inst.id} className="toggle-row">
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: 600, fontSize: 13 }}>
+                        {inst.label}{" "}
+                        <span className="source-tag" style={{ marginLeft: 6 }}>
+                          {FLAVOR_LABELS[inst.flavor]}
+                        </span>
+                      </div>
+                      <div
+                        className="mono"
+                        style={{
+                          fontSize: 11.5,
+                          color: "var(--text-muted)",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                        }}
+                      >
+                        {inst.addonsPath}
+                      </div>
+                    </div>
+                    <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        title="Open AddOns folder"
+                        onClick={() => api.openFolderInExplorer(inst.addonsPath)}
+                      >
+                        <FolderOpen size={15} />
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        title="Remove from Wrangler (does not delete game files)"
+                        onClick={() => removeInstallation(inst.id)}
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* Addon Sources & Optional Tokens */}
+          <form onSubmit={handleSaveSettings} style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+            <section className="settings-section">
+              <div>
+                <h2>Addon Sources</h2>
+                <p>Select which sources Wrangler queries during Search and Check for Updates.</p>
+              </div>
+
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                {CONFIGURABLE_PROVIDERS.map((p) => (
+                  <label key={p.id} className="toggle-row" style={{ cursor: "pointer" }}>
+                    <div>
+                      <div style={{ fontWeight: 600, fontSize: 13 }}>
+                        {PROVIDER_LABELS[p.id]}
+                      </div>
+                      <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
+                        {p.desc}
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={draft.enabledProviders.includes(p.id)}
+                      onChange={() => toggleProvider(p.id)}
+                    />
+                  </label>
+                ))}
+              </div>
+            </section>
+
+            <section className="settings-section">
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <KeyRound size={16} />
+                <h2>Optional API Tokens (Stored Locally Only)</h2>
+              </div>
+              <p>
+                Tokens stay in your local SQLite database and are sent only to their respective
+                provider when you run a search or update check.
+              </p>
+
+              <div className="field-group">
+                <label className="field-label" htmlFor="github-token-input">
+                  GitHub Personal Access Token (optional — raises rate limit 60 → 5,000 req/hr)
+                </label>
+                <input
+                  id="github-token-input"
+                  className="input mono"
+                  type="password"
+                  placeholder="ghp_..."
+                  value={draft.githubToken ?? ""}
+                  onChange={(e) => setDraft({ ...draft, githubToken: e.target.value })}
+                />
+              </div>
+
+              <div className="field-group">
+                <label className="field-label" htmlFor="wago-token-input">
+                  Wago Addons API Token (optional — required for Wago Addons search &amp; updates)
+                </label>
+                <input
+                  id="wago-token-input"
+                  className="input mono"
+                  type="password"
+                  placeholder="Paste Wago API token..."
+                  value={draft.wagoToken ?? ""}
+                  onChange={(e) => setDraft({ ...draft, wagoToken: e.target.value })}
+                />
+              </div>
+            </section>
+
+            <section className="settings-section">
+              <h2>Appearance &amp; Defaults</h2>
+
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+                <div className="field-group">
+                  <label className="field-label" htmlFor="theme-select">
+                    Theme
+                  </label>
+                  <select
+                    id="theme-select"
+                    className="select"
+                    value={draft.theme}
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        theme: e.target.value as AppSettings["theme"],
+                      })
+                    }
+                  >
+                    <option value="dark">Windows 11 Dark</option>
+                    <option value="light">Windows 11 Light</option>
+                    <option value="system">Follow System</option>
+                  </select>
+                </div>
+
+                <div className="field-group">
+                  <label className="field-label" htmlFor="default-channel-select">
+                    Default Release Channel
+                  </label>
+                  <select
+                    id="default-channel-select"
+                    className="select"
+                    value={draft.defaultReleaseChannel}
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        defaultReleaseChannel: e.target.value as ReleaseChannel,
+                      })
+                    }
+                  >
+                    <option value="stable">Stable</option>
+                    <option value="beta">Beta</option>
+                    <option value="alpha">Alpha</option>
+                  </select>
+                </div>
+              </div>
+
+              {dataDir && (
+                <div className="toggle-row">
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 600, fontSize: 12.5 }}>Local Database Folder</div>
+                    <div className="mono" style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
+                      {dataDir}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => api.openFolderInExplorer(dataDir)}
+                  >
+                    <FolderOpen size={13} />
+                    Open
+                  </button>
+                </div>
+              )}
+
+              <div>
+                <button id="btn-save-settings" type="submit" className="btn btn-primary">
+                  <Save size={14} />
+                  Save Settings
+                </button>
+              </div>
+            </section>
+          </form>
+        </div>
+      </div>
+    </>
+  );
+}

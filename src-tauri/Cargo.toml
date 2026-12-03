@@ -1,0 +1,37 @@
+[package]
+name = "wrangler"
+version = "0.1.0"
+description = "Ad-free, user-controlled World of Warcraft addon manager for Windows 11"
+authors = ["Wrangler Contributors"]
+edition = "2021"
+license = "MIT"
+
+[lib]
+name = "wrangler_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+async-trait = "0.1"
+thiserror = "2"
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4"] }
+regex = "1"
+futures = "0.3"
+tempfile = "3"
+dirs = "5"
+log = "0.4"
+
+[dev-dependencies]
+wiremock = "0.6"

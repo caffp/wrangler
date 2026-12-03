@@ -1,0 +1,199 @@
+export type GameFlavor =
+  | "retail"
+  | "classic"
+  | "classic_era"
+  | "classic_titan"
+  | "ptr"
+  | "xptr"
+  | "beta"
+  | "classic_ptr";
+
+export type ProviderKind =
+  | "wow_up_hub"
+  | "wow_interface"
+  | "tuk_ui"
+  | "git_hub"
+  | "wago"
+  | "direct_url"
+  | "local";
+
+export type ReleaseChannel = "stable" | "beta" | "alpha";
+
+export type AddonStatus =
+  | "up_to_date"
+  | "update_available"
+  | "ignored"
+  | "local_dev"
+  | "unmatched"
+  | "unknown"
+  | "error";
+
+export interface WowInstallation {
+  id: string;
+  label: string;
+  rootPath: string;
+  addonsPath: string;
+  flavor: GameFlavor;
+  lastCheckedAt: string | null;
+  createdAt: string;
+}
+
+export interface TocMetadata {
+  folderName: string;
+  tocFile: string;
+  title: string;
+  rawTitle: string;
+  version: string | null;
+  author: string | null;
+  notes: string | null;
+  interfaceVersions: string[];
+  dependencies: string[];
+  optionalDeps: string[];
+  partOf: string | null;
+  wagoId: string | null;
+  wowiId: string | null;
+  tukuiId: string | null;
+  githubRepo: string | null;
+  curseId: string | null;
+}
+
+export interface InstalledAddon {
+  id: string;
+  installationId: string;
+  name: string;
+  primaryFolder: string;
+  ownedFolders: string[];
+  author: string | null;
+  summary: string | null;
+  installedVersion: string | null;
+  latestVersion: string | null;
+  latestDownloadUrl: string | null;
+  latestChangelog: string | null;
+  provider: ProviderKind;
+  externalId: string | null;
+  externalUrl: string | null;
+  releaseChannel: ReleaseChannel;
+  isIgnored: boolean;
+  isLocalDev: boolean;
+  status: AddonStatus;
+  statusMessage: string | null;
+  toc: TocMetadata | null;
+  hasNote: boolean;
+  updatedAt: string;
+  lastCheckedAt: string | null;
+}
+
+export interface SearchResult {
+  provider: ProviderKind;
+  externalId: string;
+  name: string;
+  summary: string;
+  author: string;
+  downloadCount: number | null;
+  thumbnailUrl: string | null;
+  externalUrl: string | null;
+  latestVersion: string | null;
+  downloadUrl: string | null;
+  changelog: string | null;
+  gameFlavors: string[];
+  updatedAt: string | null;
+}
+
+export interface ProviderError {
+  provider: ProviderKind;
+  addonName: string | null;
+  message: string;
+}
+
+export interface SearchResponse {
+  results: SearchResult[];
+  errors: ProviderError[];
+}
+
+export interface UpdateCheckSummary {
+  installationId: string;
+  checkedAt: string;
+  totalChecked: number;
+  updatesAvailable: number;
+  upToDate: number;
+  skippedLocal: number;
+  skippedIgnored: number;
+  unmatched: number;
+  errors: ProviderError[];
+  addons: InstalledAddon[];
+}
+
+export interface BatchUpdateResult {
+  updated: InstalledAddon[];
+  errors: ProviderError[];
+}
+
+export interface Note {
+  id: string;
+  title: string;
+  content: string;
+  tags: string[];
+  addonId: string | null;
+  addonName: string | null;
+  pinned: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SaveNoteRequest {
+  id: string | null;
+  title: string;
+  content: string;
+  tags: string[];
+  addonId: string | null;
+  addonName: string | null;
+  pinned: boolean;
+}
+
+export interface AppSettings {
+  theme: "dark" | "light" | "system";
+  enabledProviders: ProviderKind[];
+  githubToken: string | null;
+  wagoToken: string | null;
+  defaultReleaseChannel: ReleaseChannel;
+}
+
+export interface AddonFlagsPatch {
+  isIgnored?: boolean;
+  isLocalDev?: boolean;
+  releaseChannel?: ReleaseChannel;
+  provider?: ProviderKind;
+  externalId?: string;
+  externalUrl?: string;
+}
+
+export const PROVIDER_LABELS: Record<ProviderKind, string> = {
+  wow_up_hub: "WowUp Hub",
+  wow_interface: "WoWInterface",
+  tuk_ui: "TukUI / ElvUI",
+  git_hub: "GitHub",
+  wago: "Wago Addons",
+  direct_url: "Direct URL",
+  local: "Local / Dev",
+};
+
+export const FLAVOR_LABELS: Record<GameFlavor, string> = {
+  retail: "Retail",
+  classic: "Classic Progression",
+  classic_era: "Classic Era",
+  classic_titan: "Classic Anniversary",
+  ptr: "Retail PTR",
+  xptr: "Retail XPTR",
+  beta: "Retail Beta",
+  classic_ptr: "Classic PTR",
+};
+
+export const STATUS_LABELS: Record<AddonStatus, string> = {
+  up_to_date: "Up to Date",
+  update_available: "Update Ready",
+  ignored: "Ignored",
+  local_dev: "Local / Dev",
+  unmatched: "Unmatched",
+  unknown: "Not Checked",
+  error: "Check Error",
+};

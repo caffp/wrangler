@@ -1,0 +1,143 @@
+import { invoke } from "@tauri-apps/api/core";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { openPath, openUrl } from "@tauri-apps/plugin-opener";
+
+import type {
+  AddonFlagsPatch,
+  AppSettings,
+  BatchUpdateResult,
+  GameFlavor,
+  InstalledAddon,
+  Note,
+  ProviderKind,
+  ReleaseChannel,
+  SaveNoteRequest,
+  SearchResponse,
+  UpdateCheckSummary,
+  WowInstallation,
+} from "./types";
+
+export function isTauriRuntime(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+export const api = {
+  listInstallations: (): Promise<WowInstallation[]> =>
+    invoke("list_installations"),
+
+  detectInstallations: (): Promise<WowInstallation[]> =>
+    invoke("detect_installations"),
+
+  addInstallation: (
+    path: string,
+    customLabel?: string,
+    flavorOverride?: GameFlavor
+  ): Promise<WowInstallation[]> =>
+    invoke("add_installation", {
+      path,
+      customLabel: customLabel ?? null,
+      flavorOverride: flavorOverride ?? null,
+    }),
+
+  removeInstallation: (installationId: string): Promise<void> =>
+    invoke("remove_installation", { installationId }),
+
+  listAddons: (installationId: string): Promise<InstalledAddon[]> =>
+    invoke("list_addons", { installationId }),
+
+  scanInstallation: (installationId: string): Promise<InstalledAddon[]> =>
+    invoke("scan_installation", { installationId }),
+
+  updateAddonFlags: (
+    addonId: string,
+    patch: AddonFlagsPatch
+  ): Promise<InstalledAddon> =>
+    invoke("update_addon_flags", { addonId, patch }),
+
+  uninstallAddon: (addonId: string): Promise<void> =>
+    invoke("uninstall_addon", { addonId }),
+
+  getAddonFolderPath: (addonId: string): Promise<string> =>
+    invoke("get_addon_folder_path", { addonId }),
+
+  // Strictly user-initiated network commands
+  checkUpdates: (installationId: string): Promise<UpdateCheckSummary> =>
+    invoke("check_updates", { installationId }),
+
+  searchAddons: (
+    query: string,
+    flavor: GameFlavor,
+    provider?: ProviderKind | null
+  ): Promise<SearchResponse> =>
+    invoke("search_addons", {
+      query,
+      flavor,
+      provider: provider ?? null,
+    }),
+
+  installAddon: (
+    installationId: string,
+    provider: ProviderKind,
+    externalId: string,
+    releaseChannel?: ReleaseChannel
+  ): Promise<InstalledAddon> =>
+    invoke("install_addon", {
+      installationId,
+      provider,
+      externalId,
+      releaseChannel: releaseChannel ?? null,
+    }),
+
+  installFromUrl: (
+    installationId: string,
+    url: string
+  ): Promise<InstalledAddon> =>
+    invoke("install_from_url", { installationId, url }),
+
+  updateAddon: (addonId: string): Promise<InstalledAddon> =>
+    invoke("update_addon", { addonId }),
+
+  updateAllAddons: (installationId: string): Promise<BatchUpdateResult> =>
+    invoke("update_all_addons", { installationId }),
+
+  // Notes & Settings (local SQLite)
+  listNotes: (addonId?: string | null): Promise<Note[]> =>
+    invoke("list_notes", { addonId: addonId ?? null }),
+
+  saveNote: (request: SaveNoteRequest): Promise<Note> =>
+    invoke("save_note", { request }),
+
+  deleteNote: (noteId: string): Promise<void> =>
+    invoke("delete_note", { noteId }),
+
+  getSettings: (): Promise<AppSettings> => invoke("get_settings"),
+
+  saveSettings: (settings: AppSettings): Promise<AppSettings> =>
+    invoke("save_settings", { settings }),
+
+  getDataDir: (): Promise<string> => invoke("get_data_dir"),
+
+  // OS helpers
+  pickFolder: async (title = "Select World of Warcraft Folder"): Promise<string | null> => {
+    if (!isTauriRuntime()) return null;
+    const selected = await openDialog({
+      directory: true,
+      multiple: false,
+      title,
+    });
+    return typeof selected === "string" ? selected : null;
+  },
+
+  openFolderInExplorer: async (path: string): Promise<void> => {
+    if (!isTauriRuntime()) return;
+    await openPath(path);
+  },
+
+  openExternalUrl: async (url: string): Promise<void> => {
+    if (!isTauriRuntime()) {
+      window.open(url, "_blank", "noopener,noreferrer");
+      return;
+    }
+    await openUrl(url);
+  },
+};
