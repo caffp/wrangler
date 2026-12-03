@@ -7,8 +7,8 @@ use uuid::Uuid;
 
 use crate::error::{AppResult, WranglerError};
 use crate::models::{
-    AddonFlagsPatch, AddonStatus, AppSettings, GameFlavor, InstalledAddon, Note, ProviderKind,
-    ReleaseChannel, SaveNoteRequest, TocMetadata, WowInstallation,
+    AddonFlagsPatch, AddonStatus, AppSettings, DownloadTarget, GameFlavor, InstalledAddon, Note,
+    ProviderKind, ReleaseChannel, SaveNoteRequest, TocMetadata, WowInstallation,
 };
 
 pub struct Database {
@@ -195,6 +195,60 @@ impl Database {
             last_checked_at: None,
             created_at: now,
         })
+    }
+
+    /// Assign or update the download folder for one of the 3 canonical WoW targets
+    /// (WoW Retail, WoW Classic, WoW Forever), preserving the target's existing row ID if present.
+    pub fn upsert_target_installation(
+        &self,
+        target: DownloadTarget,
+        root_path: String,
+        addons_path: String,
+    ) -> AppResult<WowInstallation> {
+        let flavor = target.flavor();
+        let label = target.display_name().to_string();
+
+        let existing = self.list_installations()?;
+        let same_target = existing
+            .iter()
+            .find(|i| target.matches_flavor(i.flavor))
+            .cloned();
+        let same_path = existing
+            .iter()
+            .find(|i| i.addons_path.eq_ignore_ascii_case(&addons_path))
+            .cloned();
+
+        let conn = self.conn.lock().expect("db mutex poisoned");
+
+        // If another target currently occupies the exact same addons_path, remove that conflict first.
+        if let (Some(ref target_row), Some(ref path_row)) = (&same_target, &same_path) {
+            if target_row.id != path_row.id {
+                conn.execute(
+                    "DELETE FROM installations WHERE id = ?1",
+                    params![&path_row.id],
+                )?;
+            }
+        }
+
+        if let Some(target_row) = same_target {
+            conn.execute(
+                "UPDATE installations
+                 SET label = ?1, root_path = ?2, addons_path = ?3, flavor = ?4
+                 WHERE id = ?5",
+                params![
+                    &label,
+                    &root_path,
+                    &addons_path,
+                    flavor.as_db_str(),
+                    &target_row.id
+                ],
+            )?;
+            drop(conn);
+            return self.get_installation(&target_row.id);
+        }
+
+        drop(conn);
+        self.upsert_installation(label, root_path, addons_path, flavor)
     }
 
     pub fn touch_installation_checked(&self, id: &str, checked_at: &str) -> AppResult<()> {
@@ -596,6 +650,12 @@ impl Database {
         )?;
         Ok(settings.clone())
     }
+
+    pub fn set_active_target(&self, target: DownloadTarget) -> AppResult<AppSettings> {
+        let mut settings = self.get_settings()?;
+        settings.active_target = target;
+        self.save_settings(&settings)
+    }
 }
 
 #[cfg(test)]
@@ -671,5 +731,59 @@ mod tests {
         settings.theme = "light".into();
         db.save_settings(&settings).unwrap();
         assert_eq!(db.get_settings().unwrap().theme, "light");
+    }
+
+    #[test]
+    fn test_three_download_targets_and_active_target_persistence() {
+        let db = Database::open_in_memory().unwrap();
+
+        let retail = db
+            .upsert_target_installation(
+                DownloadTarget::WowRetail,
+                "C:\\WoW".into(),
+                "C:\\WoW\\_retail_\\Interface\\AddOns".into(),
+            )
+            .unwrap();
+        let classic = db
+            .upsert_target_installation(
+                DownloadTarget::WowClassic,
+                "C:\\WoW".into(),
+                "C:\\WoW\\_classic_\\Interface\\AddOns".into(),
+            )
+            .unwrap();
+        let forever = db
+            .upsert_target_installation(
+                DownloadTarget::WowForever,
+                "C:\\WoW".into(),
+                "C:\\WoW\\_classic_era_\\Interface\\AddOns".into(),
+            )
+            .unwrap();
+
+        assert_eq!(retail.label, "WoW Retail");
+        assert_eq!(classic.label, "WoW Classic");
+        assert_eq!(forever.label, "WoW Forever");
+        assert_eq!(db.list_installations().unwrap().len(), 3);
+
+        // Updating WoW Forever's path updates in place while preserving its ID
+        let updated_forever = db
+            .upsert_target_installation(
+                DownloadTarget::WowForever,
+                "D:\\WoW".into(),
+                "D:\\WoW\\_classic_era_\\Interface\\AddOns".into(),
+            )
+            .unwrap();
+        assert_eq!(updated_forever.id, forever.id);
+        assert_eq!(
+            updated_forever.addons_path,
+            "D:\\WoW\\_classic_era_\\Interface\\AddOns"
+        );
+        assert_eq!(db.list_installations().unwrap().len(), 3);
+
+        // Persisting active target works across reads
+        assert_eq!(db.get_settings().unwrap().active_target, DownloadTarget::WowRetail);
+        db.set_active_target(DownloadTarget::WowForever).unwrap();
+        assert_eq!(db.get_settings().unwrap().active_target, DownloadTarget::WowForever);
+        db.set_active_target(DownloadTarget::WowClassic).unwrap();
+        assert_eq!(db.get_settings().unwrap().active_target, DownloadTarget::WowClassic);
     }
 }

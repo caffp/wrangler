@@ -5,12 +5,21 @@ import {
   Settings,
   ShieldCheck,
 } from "lucide-react";
+import {
+  DOWNLOAD_TARGET_META,
+  findInstallationForTarget,
+} from "../lib/types";
 import { useAppStore, type NavView } from "../store/useAppStore";
 
 export function Sidebar() {
   const activeView = useAppStore((s) => s.activeView);
   const setActiveView = useAppStore((s) => s.setActiveView);
+  const activeTarget = useAppStore((s) => s.activeTarget);
+  const installations = useAppStore((s) => s.installations);
   const addons = useAppStore((s) => s.addons);
+
+  const activeInst = findInstallationForTarget(installations, activeTarget);
+  const targetMeta = DOWNLOAD_TARGET_META[activeTarget];
 
   const updatesReady = addons.filter(
     (a) => a.status === "update_available" && !a.isIgnored && !a.isLocalDev
@@ -80,6 +89,21 @@ export function Sidebar() {
       </div>
 
       <div className="sidebar-footer">
+        <div
+          className="sidebar-target-pill"
+          title={
+            activeInst
+              ? `Active download target: ${activeInst.addonsPath}`
+              : `${targetMeta.label} download folder not set`
+          }
+        >
+          <span
+            className={`target-status-dot ${activeInst ? "configured" : "unset"}`}
+            style={{ position: "static" }}
+            aria-hidden="true"
+          />
+          <span>Target: {targetMeta.label}</span>
+        </div>
         <div className="sidebar-policy">
           <ShieldCheck size={14} />
           <span>Manual updates only • Ad-free</span>

@@ -69,7 +69,7 @@ impl GitHubProvider {
                 &["-mists", "-cata", "-wrath", "-wotlk", "-classic"]
             }
             GameFlavor::ClassicEra | GameFlavor::ClassicTitan => {
-                &["-classic", "-vanilla", "-era", "-bcc"]
+                &["-forever", "-classic", "-vanilla", "-era", "-bcc"]
             }
         };
 

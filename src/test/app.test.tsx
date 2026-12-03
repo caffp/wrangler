@@ -5,11 +5,13 @@ import { api } from "../lib/api";
 import { renderMarkdown } from "../lib/markdown";
 import { useAppStore } from "../store/useAppStore";
 
-describe("Wrangler UI & Manual-Only Guarantees", () => {
+describe("Wrangler UI, 3 Download Targets & Manual-Only Guarantees", () => {
   beforeEach(() => {
+    window.localStorage.clear();
     useAppStore.setState({
       activeView: "addons",
       bootstrapped: false,
+      activeTarget: "wow_retail",
       installations: [],
       activeInstallationId: null,
       addons: [],
@@ -17,6 +19,10 @@ describe("Wrangler UI & Manual-Only Guarantees", () => {
       notes: [],
       selectedNoteId: null,
       toasts: [],
+      searchQuery: "",
+      searchResults: [],
+      searchErrors: [],
+      hasSearched: false,
     });
   });
 
@@ -27,6 +33,67 @@ describe("Wrangler UI & Manual-Only Guarantees", () => {
     expect(screen.getByText(/Manual updates only/i)).toBeInTheDocument();
     expect(spy).not.toHaveBeenCalled();
     spy.mockRestore();
+  });
+
+  it("exposes all 3 WoW download targets (WoW Retail, WoW Classic, WoW Forever) and persists selection across views and restarts", () => {
+    const { unmount } = render(<App />);
+
+    // Dropdown in My Addons contains all 3 canonical WoW versions
+    const addonsSelect = screen.getByLabelText("WoW Version") as HTMLSelectElement;
+    const optionTexts = Array.from(addonsSelect.options).map((o) => o.text);
+    expect(optionTexts.some((t) => t.includes("WoW Retail"))).toBe(true);
+    expect(optionTexts.some((t) => t.includes("WoW Classic"))).toBe(true);
+    expect(optionTexts.some((t) => t.includes("WoW Forever"))).toBe(true);
+    expect(addonsSelect.value).toBe("wow_retail");
+
+    // Switch to WoW Forever in My Addons
+    fireEvent.change(addonsSelect, { target: { value: "wow_forever" } });
+    expect(addonsSelect.value).toBe("wow_forever");
+    expect(screen.getByText("Target: WoW Forever")).toBeInTheDocument();
+
+    // Navigate to Discover -> WoW Forever remains selected
+    fireEvent.click(screen.getByRole("button", { name: /Discover/i }));
+    const discoverSelect = screen.getByLabelText("WoW Version") as HTMLSelectElement;
+    expect(discoverSelect.value).toBe("wow_forever");
+    expect(
+      screen.getByText(/Ready to search for WoW Forever/i)
+    ).toBeInTheDocument();
+
+    // Open Install from URL modal -> WoW Forever is selected there too
+    fireEvent.click(screen.getByRole("button", { name: /Install from URL/i }));
+    const modalSelect = screen.getByLabelText("Download Target") as HTMLSelectElement;
+    expect(modalSelect.value).toBe("wow_forever");
+
+    // Change to WoW Classic inside the modal -> persists back to Discover, Notes, Settings, and My Addons
+    fireEvent.change(modalSelect, { target: { value: "wow_classic" } });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect((screen.getByLabelText("WoW Version") as HTMLSelectElement).value).toBe(
+      "wow_classic"
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Notes/i }));
+    expect((screen.getByLabelText("WoW Version") as HTMLSelectElement).value).toBe(
+      "wow_classic"
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Settings/i }));
+    expect((screen.getByLabelText("Active Target") as HTMLSelectElement).value).toBe(
+      "wow_classic"
+    );
+    expect(screen.getByText(/Download Targets \(WoW Retail, WoW Classic, WoW Forever\)/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /My Addons/i }));
+    expect((screen.getByLabelText("WoW Version") as HTMLSelectElement).value).toBe(
+      "wow_classic"
+    );
+
+    // Simulate app restart (remount + bootstrap) -> WoW Classic persists from storage
+    unmount();
+    useAppStore.setState({ bootstrapped: false, activeTarget: "wow_retail" });
+    render(<App />);
+    expect((screen.getByLabelText("WoW Version") as HTMLSelectElement).value).toBe(
+      "wow_classic"
+    );
   });
 
   it("navigates across My Addons, Discover, Notes, and Settings views", () => {
@@ -61,10 +128,11 @@ describe("Wrangler UI & Manual-Only Guarantees", () => {
   it("renders installed addons, hides update button for Local/Dev addons, and opens .toc Inspector", () => {
     useAppStore.setState({
       bootstrapped: true,
+      activeTarget: "wow_retail",
       installations: [
         {
           id: "inst-1",
-          label: "Retail",
+          label: "WoW Retail",
           rootPath: "C:\\World of Warcraft",
           addonsPath: "C:\\World of Warcraft\\_retail_\\Interface\\AddOns",
           flavor: "retail",

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import {
+  CheckCircle2,
   FolderOpen,
   FolderPlus,
   FolderSearch,
@@ -8,11 +9,15 @@ import {
   ShieldCheck,
   Trash2,
 } from "lucide-react";
+import { TargetSelector } from "../components/TargetSelector";
 import { api } from "../lib/api";
 import {
-  FLAVOR_LABELS,
+  DOWNLOAD_TARGETS,
+  DOWNLOAD_TARGET_META,
+  findInstallationForTarget,
   PROVIDER_LABELS,
   type AppSettings,
+  type DownloadTarget,
   type ProviderKind,
   type ReleaseChannel,
 } from "../lib/types";
@@ -42,11 +47,13 @@ const CONFIGURABLE_PROVIDERS: Array<{ id: ProviderKind; desc: string }> = [
 ];
 
 export function SettingsView() {
+  const activeTarget = useAppStore((s) => s.activeTarget);
   const installations = useAppStore((s) => s.installations);
   const settings = useAppStore((s) => s.settings);
   const dataDir = useAppStore((s) => s.dataDir);
   const detectInstallations = useAppStore((s) => s.detectInstallations);
-  const addInstallationByPath = useAppStore((s) => s.addInstallationByPath);
+  const setActiveTarget = useAppStore((s) => s.setActiveTarget);
+  const setDownloadTargetFolder = useAppStore((s) => s.setDownloadTargetFolder);
   const removeInstallation = useAppStore((s) => s.removeInstallation);
   const saveSettings = useAppStore((s) => s.saveSettings);
 
@@ -68,10 +75,13 @@ export function SettingsView() {
     });
   }
 
-  async function handleAddFolder() {
-    const chosen = await api.pickFolder("Select World of Warcraft or AddOns Folder");
+  async function handleConfigureTarget(target: DownloadTarget) {
+    const meta = DOWNLOAD_TARGET_META[target];
+    const chosen = await api.pickFolder(
+      `Select ${meta.label} Folder (or World of Warcraft root)`
+    );
     if (chosen) {
-      await addInstallationByPath(chosen);
+      await setDownloadTargetFolder(target, chosen);
     }
   }
 
@@ -79,6 +89,7 @@ export function SettingsView() {
     e.preventDefault();
     await saveSettings({
       ...draft,
+      activeTarget,
       githubToken: draft.githubToken?.trim() || null,
       wagoToken: draft.wagoToken?.trim() || null,
     });
@@ -90,8 +101,11 @@ export function SettingsView() {
         <div className="view-heading">
           <h1>Settings</h1>
           <div className="view-subtitle">
-            Manage WoW installations, addon sources, optional API tokens, and appearance
+            Manage WoW download targets, addon sources, optional API tokens, and appearance
           </div>
+        </div>
+        <div className="header-actions">
+          <TargetSelector id="settings-target-select" label="Active Target" />
         </div>
       </header>
 
@@ -111,7 +125,7 @@ export function SettingsView() {
             </p>
           </section>
 
-          {/* WoW Installations */}
+          {/* 3 Canonical WoW Download Targets */}
           <section className="settings-section">
             <div
               style={{
@@ -123,72 +137,101 @@ export function SettingsView() {
               }}
             >
               <div>
-                <h2>World of Warcraft Installations</h2>
-                <p>Configure Retail, Classic Progression, Classic Era, PTR, or custom folders.</p>
+                <h2>Download Targets (WoW Retail, WoW Classic, WoW Forever)</h2>
+                <p>
+                  Configure a dedicated addon download folder for each version of World of
+                  Warcraft. Your active selection persists across My Addons, Discover, and Notes.
+                </p>
               </div>
-              <div style={{ display: "flex", gap: 8 }}>
-                <button type="button" className="btn btn-sm" onClick={detectInstallations}>
-                  <FolderSearch size={14} />
-                  Auto-Detect
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  onClick={handleAddFolder}
-                >
-                  <FolderPlus size={14} />
-                  Add Folder
-                </button>
-              </div>
+              <button type="button" className="btn btn-sm" onClick={detectInstallations}>
+                <FolderSearch size={14} />
+                Auto-Detect All
+              </button>
             </div>
 
-            {installations.length === 0 ? (
-              <p>No installations configured yet.</p>
-            ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                {installations.map((inst) => (
-                  <div key={inst.id} className="toggle-row">
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontWeight: 600, fontSize: 13 }}>
-                        {inst.label}{" "}
-                        <span className="source-tag" style={{ marginLeft: 6 }}>
-                          {FLAVOR_LABELS[inst.flavor]}
-                        </span>
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              {DOWNLOAD_TARGETS.map((target) => {
+                const meta = DOWNLOAD_TARGET_META[target];
+                const inst = findInstallationForTarget(installations, target);
+                const isActive = activeTarget === target;
+                return (
+                  <div
+                    key={target}
+                    className="toggle-row"
+                    style={
+                      isActive
+                        ? { borderColor: "var(--accent)", background: "var(--accent-soft)" }
+                        : undefined
+                    }
+                  >
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                        <span style={{ fontWeight: 600, fontSize: 13 }}>{meta.label}</span>
+                        <span className="source-tag mono">{meta.folderName}</span>
+                        {isActive && (
+                          <span className="status-pill status-up_to_date">
+                            <CheckCircle2 size={11} />
+                            Active Target
+                          </span>
+                        )}
                       </div>
                       <div
                         className="mono"
                         style={{
                           fontSize: 11.5,
-                          color: "var(--text-muted)",
+                          color: inst ? "var(--text-secondary)" : "var(--text-muted)",
                           overflow: "hidden",
                           textOverflow: "ellipsis",
+                          marginTop: 3,
                         }}
                       >
-                        {inst.addonsPath}
+                        {inst ? inst.addonsPath : `Not configured — ${meta.description}`}
                       </div>
                     </div>
-                    <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+
+                    <div style={{ display: "flex", gap: 6, flexShrink: 0, alignItems: "center" }}>
+                      {!isActive && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => void setActiveTarget(target)}
+                        >
+                          Use
+                        </button>
+                      )}
                       <button
                         type="button"
-                        className="icon-btn"
-                        title="Open AddOns folder"
-                        onClick={() => api.openFolderInExplorer(inst.addonsPath)}
+                        className="btn btn-sm"
+                        onClick={() => void handleConfigureTarget(target)}
                       >
-                        <FolderOpen size={15} />
+                        <FolderPlus size={13} />
+                        {inst ? "Change Folder" : "Set Folder"}
                       </button>
-                      <button
-                        type="button"
-                        className="icon-btn"
-                        title="Remove from Wrangler (does not delete game files)"
-                        onClick={() => removeInstallation(inst.id)}
-                      >
-                        <Trash2 size={15} />
-                      </button>
+                      {inst && (
+                        <>
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            title={`Open ${meta.label} AddOns folder`}
+                            onClick={() => api.openFolderInExplorer(inst.addonsPath)}
+                          >
+                            <FolderOpen size={15} />
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            title={`Clear ${meta.label} folder from Wrangler (does not delete game files)`}
+                            onClick={() => removeInstallation(inst.id)}
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </>
+                      )}
                     </div>
                   </div>
-                ))}
-              </div>
-            )}
+                );
+              })}
+            </div>
           </section>
 
           {/* Addon Sources & Optional Tokens */}

@@ -1,5 +1,58 @@
 use serde::{Deserialize, Serialize};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum DownloadTarget {
+    #[default]
+    WowRetail,
+    WowClassic,
+    WowForever,
+}
+
+impl DownloadTarget {
+    pub fn all() -> &'static [DownloadTarget] {
+        &[
+            DownloadTarget::WowRetail,
+            DownloadTarget::WowClassic,
+            DownloadTarget::WowForever,
+        ]
+    }
+
+    pub fn display_name(&self) -> &'static str {
+        match self {
+            DownloadTarget::WowRetail => "WoW Retail",
+            DownloadTarget::WowClassic => "WoW Classic",
+            DownloadTarget::WowForever => "WoW Forever",
+        }
+    }
+
+    pub fn flavor(&self) -> GameFlavor {
+        match self {
+            DownloadTarget::WowRetail => GameFlavor::Retail,
+            DownloadTarget::WowClassic => GameFlavor::Classic,
+            DownloadTarget::WowForever => GameFlavor::ClassicEra,
+        }
+    }
+
+    pub fn folder_name(&self) -> &'static str {
+        self.flavor().folder_name()
+    }
+
+    pub fn from_flavor(flavor: GameFlavor) -> Self {
+        match flavor {
+            GameFlavor::Retail | GameFlavor::Ptr | GameFlavor::XPtr | GameFlavor::Beta => {
+                DownloadTarget::WowRetail
+            }
+            GameFlavor::Classic | GameFlavor::ClassicPtr => DownloadTarget::WowClassic,
+            GameFlavor::ClassicEra | GameFlavor::ClassicTitan => DownloadTarget::WowForever,
+        }
+    }
+
+    pub fn matches_flavor(&self, flavor: GameFlavor) -> bool {
+        Self::from_flavor(flavor) == *self
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GameFlavor {
@@ -29,10 +82,10 @@ impl GameFlavor {
 
     pub fn display_name(&self) -> &'static str {
         match self {
-            GameFlavor::Retail => "Retail",
-            GameFlavor::Classic => "Classic Progression",
-            GameFlavor::ClassicEra => "Classic Era",
-            GameFlavor::ClassicTitan => "Classic Anniversary",
+            GameFlavor::Retail => "WoW Retail",
+            GameFlavor::Classic => "WoW Classic",
+            GameFlavor::ClassicEra => "WoW Forever",
+            GameFlavor::ClassicTitan => "WoW Forever (Anniversary)",
             GameFlavor::Ptr => "Retail PTR",
             GameFlavor::XPtr => "Retail XPTR",
             GameFlavor::Beta => "Retail Beta",
@@ -371,6 +424,8 @@ pub struct AppSettings {
     pub github_token: Option<String>,
     pub wago_token: Option<String>,
     pub default_release_channel: ReleaseChannel,
+    #[serde(default)]
+    pub active_target: DownloadTarget,
 }
 
 impl Default for AppSettings {
@@ -387,6 +442,7 @@ impl Default for AppSettings {
             github_token: None,
             wago_token: None,
             default_release_channel: ReleaseChannel::Stable,
+            active_target: DownloadTarget::WowRetail,
         }
     }
 }

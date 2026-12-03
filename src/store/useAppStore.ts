@@ -1,17 +1,21 @@
 import { create } from "zustand";
 import { api, isTauriRuntime } from "../lib/api";
-import type {
-  AddonFlagsPatch,
-  AppSettings,
-  GameFlavor,
-  InstalledAddon,
-  Note,
-  ProviderError,
-  ProviderKind,
-  SaveNoteRequest,
-  SearchResult,
-  UpdateCheckSummary,
-  WowInstallation,
+import {
+  DOWNLOAD_TARGETS,
+  DOWNLOAD_TARGET_META,
+  findInstallationForTarget,
+  type AddonFlagsPatch,
+  type AppSettings,
+  type DownloadTarget,
+  type GameFlavor,
+  type InstalledAddon,
+  type Note,
+  type ProviderError,
+  type ProviderKind,
+  type SaveNoteRequest,
+  type SearchResult,
+  type UpdateCheckSummary,
+  type WowInstallation,
 } from "../lib/types";
 
 export type NavView = "addons" | "discover" | "notes" | "settings";
@@ -22,11 +26,36 @@ export interface Toast {
   kind: "info" | "success" | "error";
 }
 
+const ACTIVE_TARGET_STORAGE_KEY = "wrangler.activeTarget";
+
+export function readStoredTarget(): DownloadTarget {
+  if (typeof window === "undefined") return "wow_retail";
+  try {
+    const raw = window.localStorage.getItem(ACTIVE_TARGET_STORAGE_KEY);
+    if (raw && (DOWNLOAD_TARGETS as string[]).includes(raw)) {
+      return raw as DownloadTarget;
+    }
+  } catch {
+    // Ignore storage access errors in restricted environments
+  }
+  return "wow_retail";
+}
+
+function writeStoredTarget(target: DownloadTarget) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(ACTIVE_TARGET_STORAGE_KEY, target);
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
 interface AppStore {
   activeView: NavView;
   bootstrapped: boolean;
   dataDir: string;
 
+  activeTarget: DownloadTarget;
   installations: WowInstallation[];
   activeInstallationId: string | null;
   addons: InstalledAddon[];
@@ -62,6 +91,10 @@ interface AppStore {
   setSearchProvider: (p: ProviderKind | null) => void;
   pushToast: (message: string, kind?: Toast["kind"]) => void;
   dismissToast: (id: string) => void;
+
+  // Persistent 3-target selector (WoW Retail / WoW Classic / WoW Forever)
+  setActiveTarget: (target: DownloadTarget) => Promise<void>;
+  setDownloadTargetFolder: (target: DownloadTarget, path: string) => Promise<void>;
 
   // Local-only startup & disk actions (NEVER triggers network update checks)
   bootstrap: () => Promise<void>;
@@ -104,6 +137,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   githubToken: null,
   wagoToken: null,
   defaultReleaseChannel: "stable",
+  activeTarget: "wow_retail",
 };
 
 function applyThemeToDocument(theme: AppSettings["theme"]) {
@@ -124,6 +158,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
   bootstrapped: false,
   dataDir: "",
 
+  activeTarget: readStoredTarget(),
   installations: [],
   activeInstallationId: null,
   addons: [],
@@ -166,10 +201,78 @@ export const useAppStore = create<AppStore>((set, get) => ({
   dismissToast: (id) =>
     set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
 
+  setActiveTarget: async (target) => {
+    writeStoredTarget(target);
+    const matching = findInstallationForTarget(get().installations, target);
+    const prevTarget = get().activeTarget;
+
+    set((s) => ({
+      activeTarget: target,
+      activeInstallationId: matching?.id ?? null,
+      selectedAddonId: null,
+      lastCheckSummary: null,
+      settings: { ...s.settings, activeTarget: target },
+      // Clear stale search results when switching WoW versions to avoid cross-version installs
+      ...(prevTarget !== target
+        ? { searchResults: [], searchErrors: [], hasSearched: false }
+        : {}),
+      ...(matching ? {} : { addons: [] }),
+    }));
+
+    if (!isTauriRuntime()) return;
+
+    try {
+      await api.setActiveTarget(target);
+      if (matching) {
+        const addons = await api.listAddons(matching.id);
+        set({ addons });
+      } else {
+        set({ addons: [] });
+      }
+    } catch (err) {
+      get().pushToast(`Could not switch WoW version: ${String(err)}`, "error");
+    }
+  },
+
+  setDownloadTargetFolder: async (target, path) => {
+    if (!isTauriRuntime()) return;
+    try {
+      const updatedInst = await api.setDownloadTargetPath(target, path);
+      const installations = await api.listInstallations();
+      const isCurrentTarget = get().activeTarget === target;
+      const addons = isCurrentTarget
+        ? await api.listAddons(updatedInst.id)
+        : get().addons;
+
+      set({
+        installations,
+        ...(isCurrentTarget
+          ? { activeInstallationId: updatedInst.id, addons }
+          : {}),
+      });
+      get().pushToast(
+        `Configured ${DOWNLOAD_TARGET_META[target].label} download folder and scanned disk`,
+        "success"
+      );
+    } catch (err) {
+      get().pushToast(
+        `Could not configure ${DOWNLOAD_TARGET_META[target].label}: ${String(err)}`,
+        "error"
+      );
+    }
+  },
+
   bootstrap: async () => {
     if (!isTauriRuntime()) {
       applyThemeToDocument("dark");
-      set({ bootstrapped: true });
+      const stored = readStoredTarget();
+      const matching = findInstallationForTarget(get().installations, stored);
+      set((s) => ({
+        activeTarget: stored,
+        activeInstallationId: matching?.id ?? s.activeInstallationId,
+        settings: { ...s.settings, activeTarget: stored },
+        bootstrapped: true,
+      }));
       return;
     }
 
@@ -189,16 +292,27 @@ export const useAppStore = create<AppStore>((set, get) => ({
         finalInstallations = await api.detectInstallations();
       }
 
-      const activeId = finalInstallations[0]?.id ?? null;
+      const persistedTarget: DownloadTarget =
+        settings.activeTarget &&
+        (DOWNLOAD_TARGETS as string[]).includes(settings.activeTarget)
+          ? settings.activeTarget
+          : readStoredTarget();
+      writeStoredTarget(persistedTarget);
+
+      const activeInst = findInstallationForTarget(
+        finalInstallations,
+        persistedTarget
+      );
       let addons: InstalledAddon[] = [];
-      if (activeId) {
-        addons = await api.listAddons(activeId);
+      if (activeInst) {
+        addons = await api.listAddons(activeInst.id);
       }
 
       set({
-        settings,
+        settings: { ...settings, activeTarget: persistedTarget },
+        activeTarget: persistedTarget,
         installations: finalInstallations,
-        activeInstallationId: activeId,
+        activeInstallationId: activeInst?.id ?? null,
         addons,
         notes,
         selectedNoteId: notes[0]?.id ?? null,
@@ -230,17 +344,22 @@ export const useAppStore = create<AppStore>((set, get) => ({
     if (!isTauriRuntime()) return;
     try {
       const installations = await api.detectInstallations();
-      const activeId =
-        get().activeInstallationId ?? installations[0]?.id ?? null;
-      set({ installations, activeInstallationId: activeId });
-      if (activeId) {
-        const addons = await api.scanInstallation(activeId);
+      const activeTarget = get().activeTarget;
+      const matching = findInstallationForTarget(installations, activeTarget);
+      set({
+        installations,
+        activeInstallationId: matching?.id ?? null,
+      });
+      if (matching) {
+        const addons = await api.scanInstallation(matching.id);
         set({ addons });
+      } else {
+        set({ addons: [] });
       }
       get().pushToast(
         installations.length > 0
-          ? `Found ${installations.length} WoW installation(s)`
-          : "No standard WoW folders found — use Add Folder to select manually",
+          ? `Detected ${installations.length} WoW installation(s)`
+          : "No standard WoW folders found — set each version's folder manually",
         "info"
       );
     } catch (err) {
@@ -253,11 +372,14 @@ export const useAppStore = create<AppStore>((set, get) => ({
     try {
       const added = await api.addInstallation(path, label, flavor);
       const installations = await api.listInstallations();
-      const nextActive = added[0]?.id ?? get().activeInstallationId;
-      const addons = nextActive ? await api.listAddons(nextActive) : [];
+      const matching = findInstallationForTarget(
+        installations,
+        get().activeTarget
+      );
+      const addons = matching ? await api.listAddons(matching.id) : [];
       set({
         installations,
-        activeInstallationId: nextActive,
+        activeInstallationId: matching?.id ?? null,
         addons,
       });
       get().pushToast(
@@ -274,32 +396,35 @@ export const useAppStore = create<AppStore>((set, get) => ({
     try {
       await api.removeInstallation(installationId);
       const installations = await api.listInstallations();
-      const nextActive =
-        get().activeInstallationId === installationId
-          ? (installations[0]?.id ?? null)
-          : get().activeInstallationId;
-      const addons = nextActive ? await api.listAddons(nextActive) : [];
+      const matching = findInstallationForTarget(
+        installations,
+        get().activeTarget
+      );
+      const addons = matching ? await api.listAddons(matching.id) : [];
       set({
         installations,
-        activeInstallationId: nextActive,
+        activeInstallationId: matching?.id ?? null,
         addons,
         selectedAddonId: null,
       });
-      get().pushToast("Removed installation from Wrangler", "info");
+      get().pushToast("Cleared download target folder from Wrangler", "info");
     } catch (err) {
       get().pushToast(`Failed to remove installation: ${String(err)}`, "error");
     }
   },
 
   scanActiveInstallation: async () => {
-    const activeId = get().activeInstallationId;
-    if (!activeId || !isTauriRuntime()) return;
+    const activeInst = findInstallationForTarget(
+      get().installations,
+      get().activeTarget
+    );
+    if (!activeInst || !isTauriRuntime()) return;
     set({ scanning: true });
     try {
-      const addons = await api.scanInstallation(activeId);
+      const addons = await api.scanInstallation(activeInst.id);
       set({ addons, scanning: false });
       get().pushToast(
-        `Scanned disk: ${addons.length} addon(s) found (no network calls)`,
+        `Scanned ${DOWNLOAD_TARGET_META[get().activeTarget].label}: ${addons.length} addon(s) found (no network calls)`,
         "success"
       );
     } catch (err) {
@@ -316,7 +441,10 @@ export const useAppStore = create<AppStore>((set, get) => ({
         addons: s.addons.map((a) => (a.id === addonId ? updated : a)),
       }));
     } catch (err) {
-      get().pushToast(`Could not update addon settings: ${String(err)}`, "error");
+      get().pushToast(
+        `Could not update addon settings: ${String(err)}`,
+        "error"
+      );
     }
   },
 
@@ -326,7 +454,8 @@ export const useAppStore = create<AppStore>((set, get) => ({
       await api.uninstallAddon(addonId);
       set((s) => ({
         addons: s.addons.filter((a) => a.id !== addonId),
-        selectedAddonId: s.selectedAddonId === addonId ? null : s.selectedAddonId,
+        selectedAddonId:
+          s.selectedAddonId === addonId ? null : s.selectedAddonId,
       }));
       get().pushToast("Addon removed (SavedVariables in WTF untouched)", "info");
     } catch (err) {
@@ -335,11 +464,14 @@ export const useAppStore = create<AppStore>((set, get) => ({
   },
 
   checkUpdatesForActive: async () => {
-    const activeId = get().activeInstallationId;
-    if (!activeId || !isTauriRuntime()) return;
+    const activeInst = findInstallationForTarget(
+      get().installations,
+      get().activeTarget
+    );
+    if (!activeInst || !isTauriRuntime()) return;
     set({ checkingUpdates: true });
     try {
-      const summary = await api.checkUpdates(activeId);
+      const summary = await api.checkUpdates(activeInst.id);
       const installations = await api.listInstallations();
       set({
         addons: summary.addons,
@@ -347,10 +479,11 @@ export const useAppStore = create<AppStore>((set, get) => ({
         lastCheckSummary: summary,
         checkingUpdates: false,
       });
+      const targetLabel = DOWNLOAD_TARGET_META[get().activeTarget].label;
       const msg =
         summary.updatesAvailable > 0
-          ? `${summary.updatesAvailable} update(s) ready across ${summary.totalChecked} checked addon(s)`
-          : `All ${summary.totalChecked} tracked addon(s) are up to date`;
+          ? `${targetLabel}: ${summary.updatesAvailable} update(s) ready across ${summary.totalChecked} checked addon(s)`
+          : `${targetLabel}: All ${summary.totalChecked} tracked addon(s) are up to date`;
       get().pushToast(msg, summary.updatesAvailable > 0 ? "info" : "success");
     } catch (err) {
       set({ checkingUpdates: false });
@@ -388,12 +521,15 @@ export const useAppStore = create<AppStore>((set, get) => ({
   },
 
   updateAllAvailable: async () => {
-    const activeId = get().activeInstallationId;
-    if (!activeId || !isTauriRuntime()) return;
+    const activeInst = findInstallationForTarget(
+      get().installations,
+      get().activeTarget
+    );
+    if (!activeInst || !isTauriRuntime()) return;
     set({ updatingAll: true });
     try {
-      const result = await api.updateAllAddons(activeId);
-      const addons = await api.listAddons(activeId);
+      const result = await api.updateAllAddons(activeInst.id);
+      const addons = await api.listAddons(activeInst.id);
       set({ addons, updatingAll: false });
       if (result.errors.length > 0) {
         get().pushToast(
@@ -415,13 +551,16 @@ export const useAppStore = create<AppStore>((set, get) => ({
   runSearch: async (queryArg, providerArg) => {
     if (!isTauriRuntime()) return;
     const query = queryArg ?? get().searchQuery;
-    const provider = providerArg !== undefined ? providerArg : get().searchProvider;
-    const activeInst = get().installations.find(
-      (i) => i.id === get().activeInstallationId
-    );
-    const flavor: GameFlavor = activeInst?.flavor ?? "retail";
+    const provider =
+      providerArg !== undefined ? providerArg : get().searchProvider;
+    const flavor: GameFlavor = DOWNLOAD_TARGET_META[get().activeTarget].flavor;
 
-    set({ searching: true, hasSearched: true, searchQuery: query, searchProvider: provider });
+    set({
+      searching: true,
+      hasSearched: true,
+      searchQuery: query,
+      searchProvider: provider,
+    });
     try {
       const res = await api.searchAddons(query, flavor, provider);
       set({
@@ -436,9 +575,13 @@ export const useAppStore = create<AppStore>((set, get) => ({
   },
 
   installFromSearch: async (result) => {
-    const activeId = get().activeInstallationId;
-    if (!activeId) {
-      get().pushToast("Add a WoW installation first before installing addons.", "error");
+    const target = get().activeTarget;
+    const activeInst = findInstallationForTarget(get().installations, target);
+    if (!activeInst) {
+      get().pushToast(
+        `Set a download folder for ${DOWNLOAD_TARGET_META[target].label} before installing addons.`,
+        "error"
+      );
       return;
     }
     if (!isTauriRuntime()) return;
@@ -446,17 +589,20 @@ export const useAppStore = create<AppStore>((set, get) => ({
     set((s) => ({ installingKeys: { ...s.installingKeys, [key]: true } }));
     try {
       const installed = await api.installAddon(
-        activeId,
+        activeInst.id,
         result.provider,
         result.externalId
       );
-      const addons = await api.listAddons(activeId);
+      const addons = await api.listAddons(activeInst.id);
       set((s) => {
         const next = { ...s.installingKeys };
         delete next[key];
         return { addons, installingKeys: next };
       });
-      get().pushToast(`Installed ${installed.name}`, "success");
+      get().pushToast(
+        `Installed ${installed.name} into ${DOWNLOAD_TARGET_META[target].label}`,
+        "success"
+      );
     } catch (err) {
       set((s) => {
         const next = { ...s.installingKeys };
@@ -468,16 +614,21 @@ export const useAppStore = create<AppStore>((set, get) => ({
   },
 
   installFromUrl: async (url) => {
-    const activeId = get().activeInstallationId;
-    if (!activeId) {
-      get().pushToast("Add a WoW installation first before installing addons.", "error");
-      return;
+    const target = get().activeTarget;
+    const activeInst = findInstallationForTarget(get().installations, target);
+    if (!activeInst) {
+      throw new Error(
+        `Set a download folder for ${DOWNLOAD_TARGET_META[target].label} first.`
+      );
     }
     if (!isTauriRuntime()) return;
-    const installed = await api.installFromUrl(activeId, url);
-    const addons = await api.listAddons(activeId);
+    const installed = await api.installFromUrl(activeInst.id, url);
+    const addons = await api.listAddons(activeInst.id);
     set({ addons });
-    get().pushToast(`Installed ${installed.name} from URL`, "success");
+    get().pushToast(
+      `Installed ${installed.name} into ${DOWNLOAD_TARGET_META[target].label}`,
+      "success"
+    );
   },
 
   refreshNotes: async () => {
@@ -491,8 +642,13 @@ export const useAppStore = create<AppStore>((set, get) => ({
     try {
       const saved = await api.saveNote(req);
       const notes = await api.listNotes();
-      const activeId = get().activeInstallationId;
-      const addons = activeId ? await api.listAddons(activeId) : get().addons;
+      const activeInst = findInstallationForTarget(
+        get().installations,
+        get().activeTarget
+      );
+      const addons = activeInst
+        ? await api.listAddons(activeInst.id)
+        : get().addons;
       set({ notes, addons, selectedNoteId: saved.id });
       get().pushToast("Note saved", "success");
       return saved;
@@ -507,8 +663,13 @@ export const useAppStore = create<AppStore>((set, get) => ({
     try {
       await api.deleteNote(noteId);
       const notes = await api.listNotes();
-      const activeId = get().activeInstallationId;
-      const addons = activeId ? await api.listAddons(activeId) : get().addons;
+      const activeInst = findInstallationForTarget(
+        get().installations,
+        get().activeTarget
+      );
+      const addons = activeInst
+        ? await api.listAddons(activeInst.id)
+        : get().addons;
       set((s) => ({
         notes,
         addons,
@@ -523,11 +684,12 @@ export const useAppStore = create<AppStore>((set, get) => ({
 
   saveSettings: async (next) => {
     applyThemeToDocument(next.theme);
-    set({ settings: next });
+    writeStoredTarget(next.activeTarget);
+    set({ settings: next, activeTarget: next.activeTarget });
     if (!isTauriRuntime()) return;
     try {
       const saved = await api.saveSettings(next);
-      set({ settings: saved });
+      set({ settings: saved, activeTarget: saved.activeTarget });
       get().pushToast("Settings saved", "success");
     } catch (err) {
       get().pushToast(`Could not save settings: ${String(err)}`, "error");

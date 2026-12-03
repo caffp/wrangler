@@ -1,3 +1,5 @@
+export type DownloadTarget = "wow_retail" | "wow_classic" | "wow_forever";
+
 export type GameFlavor =
   | "retail"
   | "classic"
@@ -156,6 +158,7 @@ export interface AppSettings {
   githubToken: string | null;
   wagoToken: string | null;
   defaultReleaseChannel: ReleaseChannel;
+  activeTarget: DownloadTarget;
 }
 
 export interface AddonFlagsPatch {
@@ -165,6 +168,66 @@ export interface AddonFlagsPatch {
   provider?: ProviderKind;
   externalId?: string;
   externalUrl?: string;
+}
+
+export const DOWNLOAD_TARGETS: DownloadTarget[] = [
+  "wow_retail",
+  "wow_classic",
+  "wow_forever",
+];
+
+export const DOWNLOAD_TARGET_META: Record<
+  DownloadTarget,
+  {
+    label: string;
+    flavor: GameFlavor;
+    folderName: string;
+    description: string;
+  }
+> = {
+  wow_retail: {
+    label: "WoW Retail",
+    flavor: "retail",
+    folderName: "_retail_",
+    description: "Modern World of Warcraft (_retail_\\Interface\\AddOns)",
+  },
+  wow_classic: {
+    label: "WoW Classic",
+    flavor: "classic",
+    folderName: "_classic_",
+    description: "Classic Progression (_classic_\\Interface\\AddOns)",
+  },
+  wow_forever: {
+    label: "WoW Forever",
+    flavor: "classic_era",
+    folderName: "_classic_era_",
+    description: "Classic Era / Forever (_classic_era_\\Interface\\AddOns)",
+  },
+};
+
+export function flavorToDownloadTarget(flavor: GameFlavor): DownloadTarget {
+  switch (flavor) {
+    case "classic":
+    case "classic_ptr":
+      return "wow_classic";
+    case "classic_era":
+    case "classic_titan":
+      return "wow_forever";
+    default:
+      return "wow_retail";
+  }
+}
+
+export function findInstallationForTarget(
+  installations: WowInstallation[],
+  target: DownloadTarget
+): WowInstallation | null {
+  const exactFlavor = DOWNLOAD_TARGET_META[target].flavor;
+  return (
+    installations.find((inst) => inst.flavor === exactFlavor) ??
+    installations.find((inst) => flavorToDownloadTarget(inst.flavor) === target) ??
+    null
+  );
 }
 
 export const PROVIDER_LABELS: Record<ProviderKind, string> = {
@@ -178,10 +241,10 @@ export const PROVIDER_LABELS: Record<ProviderKind, string> = {
 };
 
 export const FLAVOR_LABELS: Record<GameFlavor, string> = {
-  retail: "Retail",
-  classic: "Classic Progression",
-  classic_era: "Classic Era",
-  classic_titan: "Classic Anniversary",
+  retail: "WoW Retail",
+  classic: "WoW Classic",
+  classic_era: "WoW Forever",
+  classic_titan: "WoW Forever (Anniversary)",
   ptr: "Retail PTR",
   xptr: "Retail XPTR",
   beta: "Retail Beta",

@@ -46,6 +46,8 @@ pub fn run() {
             commands::detect_installations,
             commands::add_installation,
             commands::remove_installation,
+            commands::set_download_target_path,
+            commands::set_active_target,
             commands::list_addons,
             commands::scan_installation,
             commands::update_addon_flags,

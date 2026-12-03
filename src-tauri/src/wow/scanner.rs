@@ -8,8 +8,8 @@ use uuid::Uuid;
 use crate::db::Database;
 use crate::error::{AppResult, WranglerError};
 use crate::models::{
-    AddonStatus, GameFlavor, InstalledAddon, ProviderKind, ReleaseChannel, TocMetadata,
-    WowInstallation,
+    AddonStatus, DownloadTarget, GameFlavor, InstalledAddon, ProviderKind, ReleaseChannel,
+    TocMetadata, WowInstallation,
 };
 use crate::wow::toc::{parse_toc_file, select_toc_file};
 
@@ -109,6 +109,85 @@ pub fn inspect_wow_path(path: &Path) -> Vec<DetectedInstallation> {
     }
 
     found
+}
+
+/// Resolve a user-selected folder to `(root_path, addons_path)` for a specific WoW download target
+/// (WoW Retail, WoW Classic, or WoW Forever).
+pub fn resolve_target_path(target: DownloadTarget, path: &Path) -> (String, String) {
+    let folder_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default();
+
+    // 1. User picked an `AddOns` folder directly
+    if folder_name.eq_ignore_ascii_case("addons") {
+        let root = path
+            .parent()
+            .and_then(|p| p.parent())
+            .and_then(|p| p.parent())
+            .unwrap_or(path);
+        return (
+            root.to_string_lossy().to_string(),
+            path.to_string_lossy().to_string(),
+        );
+    }
+
+    // 2. User picked an `Interface` folder directly
+    if folder_name.eq_ignore_ascii_case("interface") {
+        let addons = path.join("AddOns");
+        let root = path.parent().and_then(|p| p.parent()).unwrap_or(path);
+        return (
+            root.to_string_lossy().to_string(),
+            addons.to_string_lossy().to_string(),
+        );
+    }
+
+    // 3. User picked a WoW flavor folder (`_retail_`, `_classic_`, `_classic_era_`, etc.)
+    if GameFlavor::from_folder_name(folder_name).is_some() {
+        let addons = path.join("Interface").join("AddOns");
+        let root = path.parent().unwrap_or(path);
+        return (
+            root.to_string_lossy().to_string(),
+            addons.to_string_lossy().to_string(),
+        );
+    }
+
+    // 4. User picked a WoW root directory containing the target flavor folder (or other flavor folders)
+    let preferred_flavor_dir = path.join(target.folder_name());
+    if preferred_flavor_dir.is_dir() {
+        let addons = preferred_flavor_dir.join("Interface").join("AddOns");
+        return (
+            path.to_string_lossy().to_string(),
+            addons.to_string_lossy().to_string(),
+        );
+    }
+
+    // For WoW Forever, also check `_classic_titan_` if `_classic_era_` isn't present
+    if target == DownloadTarget::WowForever {
+        let titan_dir = path.join(GameFlavor::ClassicTitan.folder_name());
+        if titan_dir.is_dir() {
+            let addons = titan_dir.join("Interface").join("AddOns");
+            return (
+                path.to_string_lossy().to_string(),
+                addons.to_string_lossy().to_string(),
+            );
+        }
+    }
+
+    let looks_like_wow_root = GameFlavor::all()
+        .iter()
+        .any(|f| path.join(f.folder_name()).is_dir());
+    if looks_like_wow_root {
+        let addons = preferred_flavor_dir.join("Interface").join("AddOns");
+        return (
+            path.to_string_lossy().to_string(),
+            addons.to_string_lossy().to_string(),
+        );
+    }
+
+    // 5. User picked a custom download folder directly
+    let p_str = path.to_string_lossy().to_string();
+    (p_str.clone(), p_str)
 }
 
 /// Auto-detect WoW installations across standard paths (strictly local disk, no network).
@@ -473,5 +552,27 @@ mod tests {
         assert_eq!(detected.len(), 2);
         assert!(detected.iter().any(|d| d.flavor == GameFlavor::Retail));
         assert!(detected.iter().any(|d| d.flavor == GameFlavor::ClassicEra));
+    }
+
+    #[test]
+    fn test_resolve_target_path_for_three_wow_versions() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("_retail_/Interface/AddOns")).unwrap();
+        fs::create_dir_all(dir.path().join("_classic_/Interface/AddOns")).unwrap();
+        fs::create_dir_all(dir.path().join("_classic_era_/Interface/AddOns")).unwrap();
+
+        let (_, retail_addons) = resolve_target_path(DownloadTarget::WowRetail, dir.path());
+        let (_, classic_addons) = resolve_target_path(DownloadTarget::WowClassic, dir.path());
+        let (_, forever_addons) = resolve_target_path(DownloadTarget::WowForever, dir.path());
+
+        assert!(Path::new(&retail_addons).ends_with("_retail_/Interface/AddOns"));
+        assert!(Path::new(&classic_addons).ends_with("_classic_/Interface/AddOns"));
+        assert!(Path::new(&forever_addons).ends_with("_classic_era_/Interface/AddOns"));
+
+        // Direct custom download directory is used as-is
+        let custom = dir.path().join("CustomForeverDownloads");
+        fs::create_dir_all(&custom).unwrap();
+        let (_, custom_addons) = resolve_target_path(DownloadTarget::WowForever, &custom);
+        assert_eq!(custom_addons, custom.to_string_lossy());
     }
 }

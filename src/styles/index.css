@@ -255,6 +255,72 @@ textarea {
   flex-shrink: 0;
 }
 
+.sidebar-target-pill {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  margin-bottom: 6px;
+}
+
+.target-selector {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.target-selector-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.target-select-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.target-status-dot {
+  position: absolute;
+  left: 10px;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  pointer-events: none;
+}
+
+.target-status-dot.configured {
+  background: var(--status-ok-fg);
+}
+
+.target-status-dot.unset {
+  background: var(--status-warn-fg);
+}
+
+.target-select {
+  padding-left: 24px;
+  min-width: 168px;
+  font-weight: 600;
+}
+
+.target-selector.compact .target-select {
+  padding-top: 5px;
+  padding-bottom: 5px;
+  font-size: 12px;
+  min-width: 152px;
+}
+
 /* ── Main Content Layout ───────────────────────────────────────────────────── */
 
 .main-area {

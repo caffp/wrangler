@@ -6,12 +6,15 @@ use uuid::Uuid;
 
 use crate::error::{AppResult, WranglerError};
 use crate::models::{
-    AddonFlagsPatch, AddonStatus, AppSettings, GameFlavor, InstalledAddon, Note, ProviderError,
-    ProviderKind, ReleaseChannel, SaveNoteRequest, SearchResult, UpdateCheckSummary,
+    AddonFlagsPatch, AddonStatus, AppSettings, DownloadTarget, GameFlavor, InstalledAddon, Note,
+    ProviderError, ProviderKind, ReleaseChannel, SaveNoteRequest, SearchResult, UpdateCheckSummary,
     WowInstallation,
 };
 use crate::wow::installer::{extract_addon_zip, uninstall_addon_folders};
-use crate::wow::scanner::{detect_wow_installations, inspect_wow_path, scan_and_reconcile_installation};
+use crate::wow::scanner::{
+    detect_wow_installations, inspect_wow_path, resolve_target_path,
+    scan_and_reconcile_installation,
+};
 use crate::AppState;
 
 // ── Installations (Local Only) ─────────────────────────────────────────────────
@@ -83,6 +86,35 @@ pub fn add_installation(
 #[tauri::command]
 pub fn remove_installation(state: State<'_, AppState>, installation_id: String) -> AppResult<()> {
     state.db.remove_installation(&installation_id)
+}
+
+#[tauri::command]
+pub fn set_download_target_path(
+    state: State<'_, AppState>,
+    target: DownloadTarget,
+    path: String,
+) -> AppResult<WowInstallation> {
+    let p = Path::new(path.trim());
+    if !p.exists() || !p.is_dir() {
+        return Err(WranglerError::InvalidInput(format!(
+            "Directory does not exist: {}",
+            p.display()
+        )));
+    }
+    let (root_path, addons_path) = resolve_target_path(target, p);
+    let inst = state
+        .db
+        .upsert_target_installation(target, root_path, addons_path)?;
+    let _ = scan_and_reconcile_installation(&state.db, &inst);
+    Ok(inst)
+}
+
+#[tauri::command]
+pub fn set_active_target(
+    state: State<'_, AppState>,
+    target: DownloadTarget,
+) -> AppResult<AppSettings> {
+    state.db.set_active_target(target)
 }
 
 // ── Addons (Local Disk Only — Zero Network) ────────────────────────────────────

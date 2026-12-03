@@ -6,6 +6,7 @@ import type {
   AddonFlagsPatch,
   AppSettings,
   BatchUpdateResult,
+  DownloadTarget,
   GameFlavor,
   InstalledAddon,
   Note,
@@ -41,6 +42,15 @@ export const api = {
 
   removeInstallation: (installationId: string): Promise<void> =>
     invoke("remove_installation", { installationId }),
+
+  setDownloadTargetPath: (
+    target: DownloadTarget,
+    path: string
+  ): Promise<WowInstallation> =>
+    invoke("set_download_target_path", { target, path }),
+
+  setActiveTarget: (target: DownloadTarget): Promise<AppSettings> =>
+    invoke("set_active_target", { target }),
 
   listAddons: (installationId: string): Promise<InstalledAddon[]> =>
     invoke("list_addons", { installationId }),

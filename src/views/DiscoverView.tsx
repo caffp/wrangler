@@ -4,16 +4,19 @@ import {
   Compass,
   Download,
   ExternalLink,
+  FolderPlus,
   Link2,
   Loader2,
   Search,
   Sparkles,
 } from "lucide-react";
 import { InstallUrlModal } from "../components/InstallUrlModal";
+import { TargetSelector } from "../components/TargetSelector";
 import { api } from "../lib/api";
 import { formatDownloads } from "../lib/markdown";
 import {
-  FLAVOR_LABELS,
+  DOWNLOAD_TARGET_META,
+  findInstallationForTarget,
   PROVIDER_LABELS,
   type ProviderKind,
 } from "../lib/types";
@@ -29,8 +32,8 @@ const SEARCHABLE_PROVIDERS: Array<{ id: ProviderKind | null; label: string }> = 
 ];
 
 export function DiscoverView() {
+  const activeTarget = useAppStore((s) => s.activeTarget);
   const installations = useAppStore((s) => s.installations);
-  const activeInstallationId = useAppStore((s) => s.activeInstallationId);
   const addons = useAppStore((s) => s.addons);
   const searchQuery = useAppStore((s) => s.searchQuery);
   const searchProvider = useAppStore((s) => s.searchProvider);
@@ -42,12 +45,14 @@ export function DiscoverView() {
 
   const setSearchQuery = useAppStore((s) => s.setSearchQuery);
   const setSearchProvider = useAppStore((s) => s.setSearchProvider);
+  const setDownloadTargetFolder = useAppStore((s) => s.setDownloadTargetFolder);
   const runSearch = useAppStore((s) => s.runSearch);
   const installFromSearch = useAppStore((s) => s.installFromSearch);
 
   const [urlModalOpen, setUrlModalOpen] = useState(false);
 
-  const activeInst = installations.find((i) => i.id === activeInstallationId);
+  const targetMeta = DOWNLOAD_TARGET_META[activeTarget];
+  const activeInst = findInstallationForTarget(installations, activeTarget);
 
   function isAlreadyInstalled(provider: ProviderKind, externalId: string): boolean {
     return addons.some(
@@ -62,17 +67,28 @@ export function DiscoverView() {
     runSearch(searchQuery, searchProvider);
   }
 
+  async function handleSetTargetFolder() {
+    const chosen = await api.pickFolder(
+      `Select ${targetMeta.label} Folder (or World of Warcraft root)`
+    );
+    if (chosen) {
+      await setDownloadTargetFolder(activeTarget, chosen);
+    }
+  }
+
   return (
     <>
       <header className="view-header">
         <div className="view-heading">
           <h1>Discover Addons</h1>
           <div className="view-subtitle">
-            Multi-source search across WowUp Hub, WoWInterface, TukUI/ElvUI, GitHub, and Wago
-            {activeInst ? ` • Target: ${FLAVOR_LABELS[activeInst.flavor]}` : ""}
+            Multi-source search across WowUp Hub, WoWInterface, TukUI/ElvUI, GitHub, and Wago •
+            Downloading for <strong>{targetMeta.label}</strong>
           </div>
         </div>
         <div className="header-actions">
+          <TargetSelector id="discover-target-select" label="WoW Version" />
+
           <button
             id="btn-install-from-url"
             type="button"
@@ -95,7 +111,7 @@ export function DiscoverView() {
             <input
               id="discover-search-input"
               className="input"
-              placeholder="Search addons or type owner/repo for GitHub..."
+              placeholder={`Search ${targetMeta.label} addons or type owner/repo for GitHub...`}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
             />
@@ -114,7 +130,7 @@ export function DiscoverView() {
             className="btn"
             disabled={searching}
             onClick={() => runSearch("", searchProvider)}
-            title="Fetch featured & popular lists on demand"
+            title={`Fetch featured & popular lists for ${targetMeta.label} on demand`}
           >
             <Sparkles size={14} />
             Browse Popular
@@ -136,6 +152,23 @@ export function DiscoverView() {
       </div>
 
       <div className="view-scroll">
+        {!activeInst && (
+          <div className="banner banner-warn">
+            <span>
+              No download folder configured for <strong>{targetMeta.label}</strong> yet. You can
+              search catalogs now, or set a folder to enable one-click installs.
+            </span>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={handleSetTargetFolder}
+            >
+              <FolderPlus size={13} />
+              Set {targetMeta.label} Folder
+            </button>
+          </div>
+        )}
+
         {searchErrors.length > 0 && (
           <div className="banner banner-warn">
             <span>
@@ -152,7 +185,7 @@ export function DiscoverView() {
             <div className="empty-state-icon">
               <Compass size={24} />
             </div>
-            <h2>Ready when you are</h2>
+            <h2>Ready to search for {targetMeta.label}</h2>
             <p>
               Wrangler does not query external catalogs in the background. Enter a search
               query, click <strong>Browse Popular</strong>, or paste any GitHub / WoWInterface
@@ -162,11 +195,11 @@ export function DiscoverView() {
         ) : searching ? (
           <div className="surface-card empty-state">
             <Loader2 size={24} className="spin" style={{ color: "var(--accent)" }} />
-            <h2>Searching addon sources...</h2>
+            <h2>Searching addon sources for {targetMeta.label}...</h2>
           </div>
         ) : searchResults.length === 0 ? (
           <div className="surface-card empty-state">
-            <h2>No results found</h2>
+            <h2>No results found for {targetMeta.label}</h2>
             <p>
               Try another keyword, switch source filters, or use{" "}
               <strong>Install from URL</strong> for direct GitHub repositories.

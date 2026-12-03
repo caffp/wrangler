@@ -11,13 +11,16 @@ import {
   Terminal,
   Trash2,
 } from "lucide-react";
+import { TargetSelector } from "../components/TargetSelector";
 import { formatRelativeTime, renderMarkdown } from "../lib/markdown";
+import { DOWNLOAD_TARGET_META } from "../lib/types";
 import { useAppStore } from "../store/useAppStore";
 
 type NoteScope = "all" | "scratchpad" | "addon";
 type EditorMode = "split" | "edit" | "preview";
 
 export function NotesView() {
+  const activeTarget = useAppStore((s) => s.activeTarget);
   const notes = useAppStore((s) => s.notes);
   const selectedNoteId = useAppStore((s) => s.selectedNoteId);
   const addons = useAppStore((s) => s.addons);
@@ -37,6 +40,8 @@ export function NotesView() {
   const [addonId, setAddonId] = useState<string | null>(null);
   const [addonName, setAddonName] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
+
+  const targetMeta = DOWNLOAD_TARGET_META[activeTarget];
 
   const activeNote = useMemo(
     () => notes.find((n) => n.id === selectedNoteId) ?? null,
@@ -120,6 +125,7 @@ export function NotesView() {
           </div>
         </div>
         <div className="header-actions">
+          <TargetSelector id="notes-target-select" label="WoW Version" />
           <button
             id="btn-new-note"
             type="button"
@@ -362,7 +368,7 @@ export function NotesView() {
                   <option value="">Global Scratchpad (unlinked)</option>
                   {addons.map((a) => (
                     <option key={a.id} value={a.id}>
-                      Linked to: {a.name}
+                      Linked ({targetMeta.label}): {a.name}
                     </option>
                   ))}
                 </select>

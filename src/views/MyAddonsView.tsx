@@ -11,10 +11,12 @@ import {
   Search,
   Shield,
 } from "lucide-react";
+import { TargetSelector } from "../components/TargetSelector";
 import { api } from "../lib/api";
 import { formatRelativeTime } from "../lib/markdown";
 import {
-  FLAVOR_LABELS,
+  DOWNLOAD_TARGET_META,
+  findInstallationForTarget,
   PROVIDER_LABELS,
   STATUS_LABELS,
   type AddonStatus,
@@ -24,8 +26,8 @@ import { useAppStore } from "../store/useAppStore";
 type StatusFilter = "all" | "updates" | "local_dev" | "ignored" | "unmatched";
 
 export function MyAddonsView() {
+  const activeTarget = useAppStore((s) => s.activeTarget);
   const installations = useAppStore((s) => s.installations);
-  const activeInstallationId = useAppStore((s) => s.activeInstallationId);
   const addons = useAppStore((s) => s.addons);
   const selectedAddonId = useAppStore((s) => s.selectedAddonId);
   const scanning = useAppStore((s) => s.scanning);
@@ -34,9 +36,8 @@ export function MyAddonsView() {
   const updatingAddonIds = useAppStore((s) => s.updatingAddonIds);
   const updatingAll = useAppStore((s) => s.updatingAll);
 
-  const selectInstallation = useAppStore((s) => s.selectInstallation);
   const detectInstallations = useAppStore((s) => s.detectInstallations);
-  const addInstallationByPath = useAppStore((s) => s.addInstallationByPath);
+  const setDownloadTargetFolder = useAppStore((s) => s.setDownloadTargetFolder);
   const scanActiveInstallation = useAppStore((s) => s.scanActiveInstallation);
   const checkUpdatesForActive = useAppStore((s) => s.checkUpdatesForActive);
   const updateSingleAddon = useAppStore((s) => s.updateSingleAddon);
@@ -46,9 +47,8 @@ export function MyAddonsView() {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<StatusFilter>("all");
 
-  const activeInstallation = installations.find(
-    (i) => i.id === activeInstallationId
-  );
+  const targetMeta = DOWNLOAD_TARGET_META[activeTarget];
+  const activeInstallation = findInstallationForTarget(installations, activeTarget);
 
   const updateCount = useMemo(
     () =>
@@ -75,10 +75,12 @@ export function MyAddonsView() {
     });
   }, [addons, filter, query]);
 
-  async function handleBrowseFolder() {
-    const chosen = await api.pickFolder("Select World of Warcraft or AddOns Folder");
+  async function handleBrowseForTarget() {
+    const chosen = await api.pickFolder(
+      `Select ${targetMeta.label} Folder (or World of Warcraft root)`
+    );
     if (chosen) {
-      await addInstallationByPath(chosen);
+      await setDownloadTargetFolder(activeTarget, chosen);
     }
   }
 
@@ -90,32 +92,20 @@ export function MyAddonsView() {
           <div className="view-subtitle">
             {activeInstallation ? (
               <>
-                {FLAVOR_LABELS[activeInstallation.flavor]} • {addons.length} addon
+                <strong>{targetMeta.label}</strong> • {addons.length} addon
                 {addons.length === 1 ? "" : "s"} • Last update check:{" "}
                 <strong>{formatRelativeTime(activeInstallation.lastCheckedAt)}</strong>
               </>
             ) : (
-              "Point Wrangler at your World of Warcraft folder to begin."
+              <>
+                <strong>{targetMeta.label}</strong> — Download folder not configured yet.
+              </>
             )}
           </div>
         </div>
 
         <div className="header-actions">
-          {installations.length > 0 && (
-            <select
-              id="installation-switcher"
-              className="select"
-              aria-label="Active WoW installation"
-              value={activeInstallationId ?? ""}
-              onChange={(e) => selectInstallation(e.target.value)}
-            >
-              {installations.map((inst) => (
-                <option key={inst.id} value={inst.id}>
-                  {inst.label} ({FLAVOR_LABELS[inst.flavor]})
-                </option>
-              ))}
-            </select>
-          )}
+          <TargetSelector id="my-addons-target-select" label="WoW Version" />
 
           <button
             id="btn-scan-disk"
@@ -175,7 +165,7 @@ export function MyAddonsView() {
             <input
               id="filter-installed-addons"
               className="input"
-              placeholder="Filter installed addons, folder, author, or source..."
+              placeholder={`Filter ${targetMeta.label} addons, folder, author, or source...`}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
@@ -229,24 +219,28 @@ export function MyAddonsView() {
             <div className="empty-state-icon">
               <FolderSearch size={24} />
             </div>
-            <h2>No World of Warcraft installation added yet</h2>
+            <h2>No download folder configured for {targetMeta.label}</h2>
             <p>
-              Auto-detect standard Windows install locations or browse directly to your
-              World of Warcraft folder (or any <code>_retail_</code> / <code>_classic_</code>{" "}
-              subfolder).
+              Select your <strong>{targetMeta.label}</strong> AddOns folder (typically{" "}
+              <code>{targetMeta.folderName}\Interface\AddOns</code>), pick your World of
+              Warcraft root folder, or auto-detect standard Windows paths.
             </p>
-            <div style={{ display: "flex", gap: 10, marginTop: 6 }}>
+            <div style={{ display: "flex", gap: 10, marginTop: 6, flexWrap: "wrap", justifyContent: "center" }}>
               <button
                 type="button"
                 className="btn btn-primary"
+                onClick={handleBrowseForTarget}
+              >
+                <FolderPlus size={15} />
+                Set {targetMeta.label} Folder...
+              </button>
+              <button
+                type="button"
+                className="btn"
                 onClick={detectInstallations}
               >
                 <FolderSearch size={15} />
-                Auto-Detect WoW
-              </button>
-              <button type="button" className="btn" onClick={handleBrowseFolder}>
-                <FolderPlus size={15} />
-                Browse Folder...
+                Auto-Detect All 3 Versions
               </button>
             </div>
           </div>
@@ -257,12 +251,12 @@ export function MyAddonsView() {
             </div>
             <h2>
               {addons.length === 0
-                ? "No addons found in this installation"
+                ? `No addons found in ${targetMeta.label}`
                 : "No addons match your current filter"}
             </h2>
             <p>
               {addons.length === 0
-                ? "Click Scan Disk to index existing folders in Interface\\AddOns, or switch to Discover to install addons."
+                ? `Click Scan Disk to index existing folders in ${activeInstallation.addonsPath}, or switch to Discover to install addons for ${targetMeta.label}.`
                 : "Try clearing the search query or switching back to the All filter."}
             </p>
             {addons.length === 0 && (

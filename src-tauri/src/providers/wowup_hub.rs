@@ -35,7 +35,10 @@ impl WowUpHubProvider {
                     || gt == "classic"
             }
             GameFlavor::ClassicEra | GameFlavor::ClassicTitan => {
-                gt.contains("classic") || gt.contains("vanilla") || gt.contains("era")
+                gt.contains("classic")
+                    || gt.contains("vanilla")
+                    || gt.contains("era")
+                    || gt.contains("forever")
             }
         }
     }

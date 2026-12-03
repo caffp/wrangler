@@ -17,7 +17,7 @@ An ad-free, user-controlled **World of Warcraft** addon manager for **Windows 11
   - **GitHub Releases** (`api.github.com`) — flavor-aware `.zip` asset selection & optional PAT for higher rate limits
   - **Wago Addons** (`addons.wago.io`) — optional user API token in Settings for `X-Wago-ID` matching & search
   - **Direct URL Install** — paste a GitHub repo, WoWInterface page, TukUI link, or direct `.zip` URL
-- **Multi-Flavor WoW Support**: Auto-detects or manually points to `_retail_`, `_classic_`, `_classic_era_`, `_classic_titan_`, `_ptr_`, `_xptr_`, `_beta_`, and `_classic_ptr_`.
+- **3 Persistent Download Targets**: Dedicated download folders and a synchronized WoW version dropdown (**WoW Retail**, **WoW Classic**, and **WoW Forever**) that persists across **My Addons**, **Discover**, **Install from URL**, **Notes**, **Settings**, and app restarts.
 - **Safe Extraction & Uninstall**: Zip-slip path validation, automatic multi-folder addon grouping (e.g., `ElvUI` + `ElvUI_Options` + `ElvUI_Libraries`), and **never touches `WTF/SavedVariables`**.
 - **Notes & Scratchpad**: Split-view Markdown editor with live preview, Lua & `/macro` snippet buttons, tags, pinning, and per-addon linked notes.
 
