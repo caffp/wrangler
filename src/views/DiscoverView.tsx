@@ -101,12 +101,9 @@ export function DiscoverView() {
         </div>
       </header>
 
-      <div className="toolbar">
-        <form
-          onSubmit={handleSubmit}
-          style={{ display: "flex", alignItems: "center", gap: 8, flex: 1, minWidth: 280 }}
-        >
-          <div className="search-box" style={{ maxWidth: 460 }}>
+      <div className="toolbar toolbar-stacked">
+        <form onSubmit={handleSubmit} className="discover-search-row">
+          <div className="search-box">
             <Search size={14} />
             <input
               id="discover-search-input"
