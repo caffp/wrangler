@@ -272,4 +272,103 @@ describe("Wrangler UI, 3 Download Targets & Manual-Only Guarantees", () => {
       screen.getByRole("button", { name: /Download & Install v0\.2\.0/i })
     ).toBeEnabled();
   });
+
+  it("renders MirrorView plan with Available pre-selected, Unavailable disabled, and SavedVariables toggle", () => {
+    const planSpy = vi.spyOn(api, "planMirror");
+    useAppStore.setState({
+      activeView: "mirror",
+      bootstrapped: true,
+      activeTarget: "wow_retail",
+      installations: [
+        {
+          id: "inst-retail",
+          label: "WoW Retail",
+          rootPath: "C:\\WoW",
+          addonsPath: "C:\\WoW\\_retail_\\Interface\\AddOns",
+          flavor: "retail",
+          lastCheckedAt: null,
+          createdAt: "2026-12-01T00:00:00Z",
+        },
+        {
+          id: "inst-forever",
+          label: "WoW Forever",
+          rootPath: "C:\\WoW",
+          addonsPath: "C:\\WoW\\_classic_era_\\Interface\\AddOns",
+          flavor: "classic_era",
+          lastCheckedAt: null,
+          createdAt: "2026-12-01T00:00:00Z",
+        },
+      ],
+      mirrorPlan: {
+        sourceTarget: "wow_retail",
+        destTarget: "wow_forever",
+        sourceInstallationId: "inst-retail",
+        destInstallationId: "inst-forever",
+        checkedAt: "2026-12-04T18:50:00Z",
+        totalSourceAddons: 2,
+        availableCount: 1,
+        alreadyInstalledCount: 0,
+        localCopyableCount: 0,
+        unavailableCount: 1,
+        addonsWithSettingsCount: 1,
+        items: [
+          {
+            sourceAddonId: "a1",
+            name: "ElvUI",
+            primaryFolder: "ElvUI",
+            ownedFolders: ["ElvUI", "ElvUI_Options"],
+            sourceProvider: "tuk_ui",
+            sourceVersion: "13.85",
+            availability: "available",
+            reason: null,
+            destInstalledVersion: null,
+            resolvedProvider: "tuk_ui",
+            resolvedExternalId: "elvui",
+            resolvedVersion: "13.85-forever",
+            resolvedDownloadUrl: "https://api.tukui.org/v1/download/elvui",
+            resolvedExternalUrl: "https://tukui.org/elvui",
+            resolvedChangelog: null,
+            releaseChannel: "stable",
+            isLocalDev: false,
+            hasSavedVariables: true,
+            savedVariablesFiles: ["ElvUI.lua"],
+          },
+          {
+            sourceAddonId: "a2",
+            name: "RetailOnlyUI",
+            primaryFolder: "RetailOnlyUI",
+            ownedFolders: ["RetailOnlyUI"],
+            sourceProvider: "git_hub",
+            sourceVersion: "5.0.0",
+            availability: "unavailable",
+            reason: "No WoW Forever build on GitHub",
+            destInstalledVersion: null,
+            resolvedProvider: null,
+            resolvedExternalId: null,
+            resolvedVersion: null,
+            resolvedDownloadUrl: null,
+            resolvedExternalUrl: null,
+            resolvedChangelog: null,
+            releaseChannel: "stable",
+            isLocalDev: false,
+            hasSavedVariables: false,
+            savedVariablesFiles: [],
+          },
+        ],
+      },
+    });
+
+    render(<App />);
+    expect(planSpy).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole("heading", { name: /Mirror Addons & Settings/i })
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Select ElvUI")).toBeChecked();
+    expect(screen.getByLabelText("Select RetailOnlyUI")).toBeDisabled();
+    expect(screen.getByText("1 .lua")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Mirror Selected \(1\)/i })
+    ).toBeEnabled();
+    planSpy.mockRestore();
+  });
 });

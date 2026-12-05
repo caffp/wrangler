@@ -5,6 +5,7 @@ import { ToastStack } from "./components/ToastStack";
 import { useAppStore } from "./store/useAppStore";
 import { BackupsView } from "./views/BackupsView";
 import { DiscoverView } from "./views/DiscoverView";
+import { MirrorView } from "./views/MirrorView";
 import { MyAddonsView } from "./views/MyAddonsView";
 import { NotesView } from "./views/NotesView";
 import { SettingsView } from "./views/SettingsView";
@@ -23,6 +24,7 @@ export function App() {
       <main className="main-area">
         {activeView === "addons" && <MyAddonsView />}
         {activeView === "discover" && <DiscoverView />}
+        {activeView === "mirror" && <MirrorView />}
         {activeView === "backups" && <BackupsView />}
         {activeView === "notes" && <NotesView />}
         {activeView === "settings" && <SettingsView />}

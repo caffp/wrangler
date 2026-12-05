@@ -230,6 +230,71 @@ export interface AppUpdateInstallResult {
   launchedInstaller: boolean;
 }
 
+export type MirrorAvailability =
+  | "available"
+  | "already_installed"
+  | "local_copyable"
+  | "unavailable";
+
+export interface MirrorPlanItem {
+  sourceAddonId: string;
+  name: string;
+  primaryFolder: string;
+  ownedFolders: string[];
+  sourceProvider: ProviderKind;
+  sourceVersion: string | null;
+  availability: MirrorAvailability;
+  reason: string | null;
+  destInstalledVersion: string | null;
+  resolvedProvider: ProviderKind | null;
+  resolvedExternalId: string | null;
+  resolvedVersion: string | null;
+  resolvedDownloadUrl: string | null;
+  resolvedExternalUrl: string | null;
+  resolvedChangelog: string | null;
+  releaseChannel: ReleaseChannel;
+  isLocalDev: boolean;
+  hasSavedVariables: boolean;
+  savedVariablesFiles: string[];
+}
+
+export interface MirrorPlan {
+  sourceTarget: DownloadTarget;
+  destTarget: DownloadTarget;
+  sourceInstallationId: string;
+  destInstallationId: string;
+  checkedAt: string;
+  totalSourceAddons: number;
+  availableCount: number;
+  alreadyInstalledCount: number;
+  localCopyableCount: number;
+  unavailableCount: number;
+  addonsWithSettingsCount: number;
+  items: MirrorPlanItem[];
+}
+
+export interface ExecuteMirrorRequest {
+  sourceInstallationId: string;
+  destInstallationId: string;
+  items: MirrorPlanItem[];
+  copySettings: boolean;
+}
+
+export interface MirrorProgress {
+  current: number;
+  total: number;
+  addonName: string;
+  stage: string;
+}
+
+export interface MirrorExecutionResult {
+  installedCount: number;
+  copiedLocalCount: number;
+  copiedSettingsFiles: number;
+  safetyBackupPath: string | null;
+  errors: ProviderError[];
+}
+
 export interface AddonFlagsPatch {
   isIgnored?: boolean;
   isLocalDev?: boolean;

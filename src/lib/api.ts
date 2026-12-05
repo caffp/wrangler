@@ -13,9 +13,13 @@ import type {
   BackupScope,
   BatchUpdateResult,
   DownloadTarget,
+  ExecuteMirrorRequest,
   GameFlavor,
   GoogleDriveStatus,
   InstalledAddon,
+  MirrorExecutionResult,
+  MirrorPlan,
+  MirrorProgress,
   Note,
   ProviderKind,
   ReleaseChannel,
@@ -217,6 +221,28 @@ export const api = {
       return () => {};
     }
     return listen<AppUpdateProgress>("app-update-progress", (event) => {
+      handler(event.payload);
+    });
+  },
+
+  // Cross-Version Addon & Settings Mirroring (strictly user-initiated)
+  planMirror: (
+    sourceInstallationId: string,
+    destInstallationId: string
+  ): Promise<MirrorPlan> =>
+    invoke("plan_mirror", { sourceInstallationId, destInstallationId }),
+
+  executeMirror: (
+    request: ExecuteMirrorRequest
+  ): Promise<MirrorExecutionResult> => invoke("execute_mirror", { request }),
+
+  onMirrorProgress: async (
+    handler: (progress: MirrorProgress) => void
+  ): Promise<UnlistenFn> => {
+    if (!isTauriRuntime()) {
+      return () => {};
+    }
+    return listen<MirrorProgress>("mirror-progress", (event) => {
       handler(event.payload);
     });
   },

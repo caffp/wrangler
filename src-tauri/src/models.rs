@@ -600,3 +600,81 @@ pub struct AppUpdateInstallResult {
     pub checksum_verified: bool,
     pub launched_installer: bool,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MirrorAvailability {
+    Available,
+    AlreadyInstalled,
+    LocalCopyable,
+    Unavailable,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MirrorPlanItem {
+    pub source_addon_id: String,
+    pub name: String,
+    pub primary_folder: String,
+    pub owned_folders: Vec<String>,
+    pub source_provider: ProviderKind,
+    pub source_version: Option<String>,
+    pub availability: MirrorAvailability,
+    pub reason: Option<String>,
+    pub dest_installed_version: Option<String>,
+    pub resolved_provider: Option<ProviderKind>,
+    pub resolved_external_id: Option<String>,
+    pub resolved_version: Option<String>,
+    pub resolved_download_url: Option<String>,
+    pub resolved_external_url: Option<String>,
+    pub resolved_changelog: Option<String>,
+    pub release_channel: ReleaseChannel,
+    pub is_local_dev: bool,
+    pub has_saved_variables: bool,
+    pub saved_variables_files: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MirrorPlan {
+    pub source_target: DownloadTarget,
+    pub dest_target: DownloadTarget,
+    pub source_installation_id: String,
+    pub dest_installation_id: String,
+    pub checked_at: String,
+    pub total_source_addons: usize,
+    pub available_count: usize,
+    pub already_installed_count: usize,
+    pub local_copyable_count: usize,
+    pub unavailable_count: usize,
+    pub addons_with_settings_count: usize,
+    pub items: Vec<MirrorPlanItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExecuteMirrorRequest {
+    pub source_installation_id: String,
+    pub dest_installation_id: String,
+    pub items: Vec<MirrorPlanItem>,
+    pub copy_settings: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MirrorProgress {
+    pub current: usize,
+    pub total: usize,
+    pub addon_name: String,
+    pub stage: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MirrorExecutionResult {
+    pub installed_count: usize,
+    pub copied_local_count: usize,
+    pub copied_settings_files: usize,
+    pub safety_backup_path: Option<String>,
+    pub errors: Vec<ProviderError>,
+}

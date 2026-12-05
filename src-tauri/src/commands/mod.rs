@@ -9,13 +9,15 @@ use uuid::Uuid;
 use crate::error::{AppResult, WranglerError};
 use crate::models::{
     AddonFlagsPatch, AddonStatus, AppSettings, AppUpdateInfo, AppUpdateInstallResult,
-    AppUpdateProgress, BackupRecord, BackupScope, DownloadTarget, GameFlavor, GoogleDriveStatus,
-    InstalledAddon, Note, ProviderError, ProviderKind, ReleaseChannel, RestoreResult,
+    AppUpdateProgress, BackupRecord, BackupScope, DownloadTarget, ExecuteMirrorRequest,
+    GameFlavor, GoogleDriveStatus, InstalledAddon, MirrorExecutionResult, MirrorPlan,
+    MirrorProgress, Note, ProviderError, ProviderKind, ReleaseChannel, RestoreResult,
     SaveNoteRequest, SearchResult, UpdateCheckSummary, WowInstallation, WtfSummary,
 };
 use crate::sync::gdrive::GoogleDriveClient;
 use crate::updater::{launch_windows_installer, CURRENT_APP_VERSION};
 use crate::wow::installer::{extract_addon_zip, uninstall_addon_folders};
+use crate::wow::mirror::{build_mirror_plan, execute_mirror_plan};
 use crate::wow::scanner::{
     detect_wow_installations, inspect_wow_path, resolve_target_path,
     scan_and_reconcile_installation,
@@ -786,4 +788,53 @@ pub async fn install_app_update(
         checksum_verified,
         launched_installer,
     })
+}
+
+// ── Cross-Version Addon & Settings Mirroring (Strictly User-Initiated) ────────
+
+#[tauri::command]
+pub async fn plan_mirror(
+    state: State<'_, AppState>,
+    source_installation_id: String,
+    dest_installation_id: String,
+) -> AppResult<MirrorPlan> {
+    let source_inst = state.db.get_installation(&source_installation_id)?;
+    let dest_inst = state.db.get_installation(&dest_installation_id)?;
+    let settings = state.db.get_settings()?;
+    build_mirror_plan(&state.db, &state.aggregator, &source_inst, &dest_inst, &settings).await
+}
+
+#[tauri::command]
+pub async fn execute_mirror(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    request: ExecuteMirrorRequest,
+) -> AppResult<MirrorExecutionResult> {
+    let source_inst = state.db.get_installation(&request.source_installation_id)?;
+    let dest_inst = state.db.get_installation(&request.dest_installation_id)?;
+    let settings = state.db.get_settings()?;
+    let safety_dir = resolve_local_backup_dir(&state);
+
+    let app_for_progress = app.clone();
+    execute_mirror_plan(
+        &state.db,
+        &state.aggregator,
+        &source_inst,
+        &dest_inst,
+        &settings,
+        &safety_dir,
+        request,
+        |current, total, addon_name, stage| {
+            let _ = app_for_progress.emit(
+                "mirror-progress",
+                MirrorProgress {
+                    current,
+                    total,
+                    addon_name: addon_name.to_string(),
+                    stage: stage.to_string(),
+                },
+            );
+        },
+    )
+    .await
 }

@@ -59,10 +59,16 @@ impl WowUpHubProvider {
             .filter(|r| allow_prerelease || !r.prerelease.unwrap_or(false))
             .collect();
 
-        flavor_matches
-            .into_iter()
-            .next()
-            .or_else(|| releases.first())
+        if let Some(found) = flavor_matches.into_iter().next() {
+            return Some(found);
+        }
+
+        // Only fall back to a prerelease if it still matches the requested flavor
+        releases.iter().find(|r| {
+            r.game_type
+                .as_deref()
+                .is_none_or(|gt| Self::matches_flavor(gt, flavor))
+        })
     }
 }
 

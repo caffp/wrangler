@@ -41,21 +41,57 @@ impl GitHubProvider {
         }
     }
 
+    fn asset_conflicts_with_flavor(name: &str, flavor: GameFlavor) -> bool {
+        let n = name.to_ascii_lowercase();
+        let has_retail = n.contains("-retail")
+            || n.contains("_retail")
+            || n.contains("-mainline")
+            || n.contains("_mainline");
+        let has_classic_prog = n.contains("-mists")
+            || n.contains("-cata")
+            || n.contains("-wrath")
+            || n.contains("-wotlk");
+        let has_classic_era = n.contains("-forever")
+            || n.contains("-vanilla")
+            || n.contains("-era")
+            || n.contains("-bcc");
+        let has_generic_classic = n.contains("-classic") || n.contains("_classic");
+
+        match flavor {
+            GameFlavor::Retail | GameFlavor::Ptr | GameFlavor::XPtr | GameFlavor::Beta => {
+                !has_retail && (has_classic_prog || has_classic_era || has_generic_classic)
+            }
+            GameFlavor::Classic | GameFlavor::ClassicPtr => {
+                !(has_classic_prog || has_generic_classic) && (has_retail || has_classic_era)
+            }
+            GameFlavor::ClassicEra | GameFlavor::ClassicTitan => {
+                !(has_classic_era || has_generic_classic) && (has_retail || has_classic_prog)
+            }
+        }
+    }
+
     /// Select the best `.zip` asset for `flavor` from a GitHub release's asset list.
     fn select_zip_asset<'a>(
         assets: &'a [GhAsset],
         flavor: GameFlavor,
     ) -> Option<&'a GhAsset> {
-        let zips: Vec<&GhAsset> = assets
+        let mut zips: Vec<&GhAsset> = assets
             .iter()
             .filter(|a| a.name.to_ascii_lowercase().ends_with(".zip"))
             .filter(|a| !a.name.to_ascii_lowercase().contains("nolib"))
+            .filter(|a| !Self::asset_conflicts_with_flavor(&a.name, flavor))
             .collect();
 
         if zips.is_empty() {
-            return assets
+            zips = assets
                 .iter()
-                .find(|a| a.name.to_ascii_lowercase().ends_with(".zip"));
+                .filter(|a| a.name.to_ascii_lowercase().ends_with(".zip"))
+                .filter(|a| !Self::asset_conflicts_with_flavor(&a.name, flavor))
+                .collect();
+        }
+
+        if zips.is_empty() {
+            return None;
         }
         if zips.len() == 1 {
             return Some(zips[0]);
@@ -79,24 +115,6 @@ impl GitHubProvider {
                 .find(|a| a.name.to_ascii_lowercase().contains(token))
             {
                 return Some(found);
-            }
-        }
-
-        // For retail, prefer a zip that does NOT explicitly say classic/vanilla/cata/mists/wrath
-        if matches!(
-            flavor,
-            GameFlavor::Retail | GameFlavor::Ptr | GameFlavor::XPtr | GameFlavor::Beta
-        ) {
-            if let Some(generic) = zips.iter().find(|a| {
-                let n = a.name.to_ascii_lowercase();
-                !n.contains("classic")
-                    && !n.contains("vanilla")
-                    && !n.contains("cata")
-                    && !n.contains("mists")
-                    && !n.contains("wrath")
-                    && !n.contains("bcc")
-            }) {
-                return Some(generic);
             }
         }
 

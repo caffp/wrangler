@@ -1,4 +1,5 @@
 import {
+  ArrowLeftRight,
   Cloud,
   Compass,
   FileText,
@@ -44,6 +45,11 @@ export function Sidebar() {
       id: "discover",
       label: "Discover",
       icon: <Compass size={16} />,
+    },
+    {
+      id: "mirror",
+      label: "Mirror",
+      icon: <ArrowLeftRight size={16} />,
     },
     {
       id: "backups",

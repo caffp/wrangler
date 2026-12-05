@@ -14,6 +14,10 @@ import {
   type GameFlavor,
   type GoogleDriveStatus,
   type InstalledAddon,
+  type MirrorExecutionResult,
+  type MirrorPlan,
+  type MirrorPlanItem,
+  type MirrorProgress,
   type Note,
   type ProviderError,
   type ProviderKind,
@@ -24,7 +28,7 @@ import {
   type WtfSummary,
 } from "../lib/types";
 
-export type NavView = "addons" | "discover" | "backups" | "notes" | "settings";
+export type NavView = "addons" | "discover" | "mirror" | "backups" | "notes" | "settings";
 
 export interface Toast {
   id: string;
@@ -115,6 +119,13 @@ interface AppStore {
   installingAppUpdate: boolean;
   appUpdateProgress: AppUpdateProgress | null;
 
+  // Cross-Version Mirroring (strictly user-initiated)
+  mirrorPlan: MirrorPlan | null;
+  planningMirror: boolean;
+  executingMirror: boolean;
+  mirrorProgress: MirrorProgress | null;
+  lastMirrorResult: MirrorExecutionResult | null;
+
   // Settings
   settings: AppSettings;
   toasts: Toast[];
@@ -170,6 +181,17 @@ interface AppStore {
   // Wrangler App Self-Update (strictly user-initiated)
   checkForAppUpdate: () => Promise<void>;
   installAppUpdate: () => Promise<void>;
+
+  // Cross-Version Mirroring (strictly user-initiated)
+  runMirrorPlan: (
+    sourceTarget: DownloadTarget,
+    destTarget: DownloadTarget
+  ) => Promise<void>;
+  runExecuteMirror: (
+    items: MirrorPlanItem[],
+    copySettings: boolean
+  ) => Promise<void>;
+  clearMirrorPlan: () => void;
 
   // Notes & Settings
   refreshNotes: () => Promise<void>;
@@ -252,6 +274,12 @@ export const useAppStore = create<AppStore>((set, get) => ({
   checkingAppUpdate: false,
   installingAppUpdate: false,
   appUpdateProgress: null,
+
+  mirrorPlan: null,
+  planningMirror: false,
+  executingMirror: false,
+  mirrorProgress: null,
+  lastMirrorResult: null,
 
   settings: DEFAULT_SETTINGS,
   toasts: [],
@@ -1052,6 +1080,100 @@ export const useAppStore = create<AppStore>((set, get) => ({
       if (unlisten) unlisten();
     }
   },
+
+  runMirrorPlan: async (sourceTarget, destTarget) => {
+    if (sourceTarget === destTarget) {
+      get().pushToast("Choose two different WoW versions to mirror between.", "error");
+      return;
+    }
+    const sourceInst = findInstallationForTarget(get().installations, sourceTarget);
+    const destInst = findInstallationForTarget(get().installations, destTarget);
+    if (!sourceInst || !destInst) {
+      get().pushToast(
+        `Configure both ${DOWNLOAD_TARGET_META[sourceTarget].label} and ${DOWNLOAD_TARGET_META[destTarget].label} folders first.`,
+        "error"
+      );
+      return;
+    }
+    if (!isTauriRuntime()) return;
+
+    set({ planningMirror: true, lastMirrorResult: null });
+    try {
+      const plan = await api.planMirror(sourceInst.id, destInst.id);
+      set({ mirrorPlan: plan, planningMirror: false });
+      get().pushToast(
+        `${plan.availableCount} addon(s) from ${DOWNLOAD_TARGET_META[sourceTarget].label} are available for ${DOWNLOAD_TARGET_META[destTarget].label}`,
+        "info"
+      );
+    } catch (err) {
+      set({ planningMirror: false });
+      get().pushToast(`Compatibility check failed: ${String(err)}`, "error");
+    }
+  },
+
+  runExecuteMirror: async (items, copySettings) => {
+    const plan = get().mirrorPlan;
+    if (!plan || items.length === 0 || !isTauriRuntime()) return;
+
+    set({
+      executingMirror: true,
+      mirrorProgress: {
+        current: 0,
+        total: items.length,
+        addonName: items[0].name,
+        stage: "starting",
+      },
+      lastMirrorResult: null,
+    });
+
+    let unlisten: (() => void) | null = null;
+    try {
+      unlisten = await api.onMirrorProgress((progress) => {
+        set({ mirrorProgress: progress });
+      });
+
+      const result = await api.executeMirror({
+        sourceInstallationId: plan.sourceInstallationId,
+        destInstallationId: plan.destInstallationId,
+        items,
+        copySettings,
+      });
+
+      // Refresh destination plan & active addons list if destination is active
+      const activeInst = findInstallationForTarget(
+        get().installations,
+        get().activeTarget
+      );
+      const addons = activeInst
+        ? await api.listAddons(activeInst.id)
+        : get().addons;
+
+      set({
+        executingMirror: false,
+        mirrorProgress: null,
+        lastMirrorResult: result,
+        addons,
+      });
+
+      const totalMirrored = result.installedCount + result.copiedLocalCount;
+      const settingsMsg =
+        result.copiedSettingsFiles > 0
+          ? ` and copied ${result.copiedSettingsFiles} SavedVariables file(s)`
+          : "";
+      get().pushToast(
+        `Mirrored ${totalMirrored} addon(s) to ${DOWNLOAD_TARGET_META[plan.destTarget].label}${settingsMsg}`,
+        result.errors.length > 0 ? "error" : "success"
+      );
+    } catch (err) {
+      set({ executingMirror: false, mirrorProgress: null });
+      get().pushToast(`Mirror failed: ${String(err)}`, "error");
+    } finally {
+      if (unlisten) unlisten();
+    }
+  },
+
+  clearMirrorPlan: () =>
+    set({ mirrorPlan: null, mirrorProgress: null, lastMirrorResult: null }),
 
   saveSettings: async (next) => {
     applyThemeToDocument(next.theme);

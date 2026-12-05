@@ -91,6 +91,8 @@ pub fn run() {
             commands::get_app_version,
             commands::check_app_update,
             commands::install_app_update,
+            commands::plan_mirror,
+            commands::execute_mirror,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Wrangler");
