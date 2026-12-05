@@ -564,3 +564,39 @@ pub struct SaveNoteRequest {
     pub addon_name: Option<String>,
     pub pinned: bool,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppUpdateInfo {
+    pub current_version: String,
+    pub latest_version: String,
+    pub update_available: bool,
+    pub release_name: String,
+    pub release_notes: String,
+    pub release_url: String,
+    pub published_at: Option<String>,
+    pub asset_name: Option<String>,
+    pub asset_download_url: Option<String>,
+    pub asset_size_bytes: Option<u64>,
+    pub checksum_url: Option<String>,
+    pub checked_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppUpdateProgress {
+    pub stage: String,
+    pub downloaded_bytes: u64,
+    pub total_bytes: Option<u64>,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppUpdateInstallResult {
+    pub version: String,
+    pub installer_path: String,
+    pub sha256: String,
+    pub checksum_verified: bool,
+    pub launched_installer: bool,
+}

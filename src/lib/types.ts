@@ -200,6 +200,36 @@ export interface GoogleDriveStatus {
   folderName: string;
 }
 
+export interface AppUpdateInfo {
+  currentVersion: string;
+  latestVersion: string;
+  updateAvailable: boolean;
+  releaseName: string;
+  releaseNotes: string;
+  releaseUrl: string;
+  publishedAt: string | null;
+  assetName: string | null;
+  assetDownloadUrl: string | null;
+  assetSizeBytes: number | null;
+  checksumUrl: string | null;
+  checkedAt: string;
+}
+
+export interface AppUpdateProgress {
+  stage: string;
+  downloadedBytes: number;
+  totalBytes: number | null;
+  message: string;
+}
+
+export interface AppUpdateInstallResult {
+  version: string;
+  installerPath: string;
+  sha256: string;
+  checksumVerified: boolean;
+  launchedInstaller: boolean;
+}
+
 export interface AddonFlagsPatch {
   isIgnored?: boolean;
   isLocalDev?: boolean;

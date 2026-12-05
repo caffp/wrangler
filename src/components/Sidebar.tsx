@@ -18,6 +18,8 @@ export function Sidebar() {
   const activeTarget = useAppStore((s) => s.activeTarget);
   const installations = useAppStore((s) => s.installations);
   const addons = useAppStore((s) => s.addons);
+  const appVersion = useAppStore((s) => s.appVersion);
+  const appUpdateInfo = useAppStore((s) => s.appUpdateInfo);
 
   const activeInst = findInstallationForTarget(installations, activeTarget);
   const targetMeta = DOWNLOAD_TARGET_META[activeTarget];
@@ -30,7 +32,7 @@ export function Sidebar() {
     id: NavView;
     label: string;
     icon: React.ReactNode;
-    badge?: number;
+    badge?: string | number;
   }> = [
     {
       id: "addons",
@@ -57,6 +59,7 @@ export function Sidebar() {
       id: "settings",
       label: "Settings",
       icon: <Settings size={16} />,
+      badge: appUpdateInfo?.updateAvailable ? "New" : undefined,
     },
   ];
 
@@ -69,7 +72,7 @@ export function Sidebar() {
           </div>
           <div>
             <div className="brand-title">Wrangler</div>
-            <div className="brand-sub">WoW Addon Manager</div>
+            <div className="brand-sub">v{appVersion} • WoW Addon Manager</div>
           </div>
         </div>
 

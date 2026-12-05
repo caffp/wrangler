@@ -6,6 +6,8 @@ import {
   findInstallationForTarget,
   type AddonFlagsPatch,
   type AppSettings,
+  type AppUpdateInfo,
+  type AppUpdateProgress,
   type BackupRecord,
   type BackupScope,
   type DownloadTarget,
@@ -106,6 +108,13 @@ interface AppStore {
   notes: Note[];
   selectedNoteId: string | null;
 
+  // Wrangler App Self-Update (strictly user-initiated)
+  appVersion: string;
+  appUpdateInfo: AppUpdateInfo | null;
+  checkingAppUpdate: boolean;
+  installingAppUpdate: boolean;
+  appUpdateProgress: AppUpdateProgress | null;
+
   // Settings
   settings: AppSettings;
   toasts: Toast[];
@@ -157,6 +166,10 @@ interface AppStore {
   uploadGdriveBackup: (scope: BackupScope, label: string) => Promise<void>;
   restoreGdriveBackup: (fileId: string) => Promise<void>;
   deleteGdriveBackup: (fileId: string) => Promise<void>;
+
+  // Wrangler App Self-Update (strictly user-initiated)
+  checkForAppUpdate: () => Promise<void>;
+  installAppUpdate: () => Promise<void>;
 
   // Notes & Settings
   refreshNotes: () => Promise<void>;
@@ -233,6 +246,12 @@ export const useAppStore = create<AppStore>((set, get) => ({
 
   notes: [],
   selectedNoteId: null,
+
+  appVersion: "0.1.0",
+  appUpdateInfo: null,
+  checkingAppUpdate: false,
+  installingAppUpdate: false,
+  appUpdateProgress: null,
 
   settings: DEFAULT_SETTINGS,
   toasts: [],
@@ -343,15 +362,23 @@ export const useAppStore = create<AppStore>((set, get) => ({
 
     try {
       // Strictly local SQLite + local disk read. ZERO network requests on startup.
-      const [settings, installations, notes, dataDir, localBackupDir, gdriveStatus] =
-        await Promise.all([
-          api.getSettings(),
-          api.listInstallations(),
-          api.listNotes(),
-          api.getDataDir(),
-          api.getLocalBackupDir(),
-          api.getGdriveStatus(),
-        ]);
+      const [
+        settings,
+        installations,
+        notes,
+        dataDir,
+        localBackupDir,
+        gdriveStatus,
+        appVersion,
+      ] = await Promise.all([
+        api.getSettings(),
+        api.listInstallations(),
+        api.listNotes(),
+        api.getDataDir(),
+        api.getLocalBackupDir(),
+        api.getGdriveStatus(),
+        api.getAppVersion(),
+      ]);
 
       applyThemeToDocument(settings.theme);
 
@@ -387,6 +414,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
         dataDir,
         localBackupDir,
         gdriveStatus,
+        appVersion,
         bootstrapped: true,
       });
     } catch (err) {
@@ -951,6 +979,77 @@ export const useAppStore = create<AppStore>((set, get) => ({
       get().pushToast("Note deleted", "info");
     } catch (err) {
       get().pushToast(`Could not delete note: ${String(err)}`, "error");
+    }
+  },
+
+  checkForAppUpdate: async () => {
+    if (!isTauriRuntime()) return;
+    set({ checkingAppUpdate: true });
+    try {
+      const info = await api.checkAppUpdate();
+      set({
+        appUpdateInfo: info,
+        appVersion: info.currentVersion,
+        checkingAppUpdate: false,
+      });
+      if (info.updateAvailable) {
+        get().pushToast(
+          `Wrangler v${info.latestVersion} is available on GitHub`,
+          "info"
+        );
+      } else {
+        get().pushToast(
+          `Wrangler v${info.currentVersion} is up to date`,
+          "success"
+        );
+      }
+    } catch (err) {
+      set({ checkingAppUpdate: false });
+      get().pushToast(`Could not check for Wrangler updates: ${String(err)}`, "error");
+    }
+  },
+
+  installAppUpdate: async () => {
+    const update = get().appUpdateInfo;
+    if (!update || !update.updateAvailable || !isTauriRuntime()) return;
+    set({
+      installingAppUpdate: true,
+      appUpdateProgress: {
+        stage: "downloading",
+        downloadedBytes: 0,
+        totalBytes: update.assetSizeBytes,
+        message: `Starting download of Wrangler v${update.latestVersion}...`,
+      },
+    });
+
+    let unlisten: (() => void) | null = null;
+    try {
+      unlisten = await api.onAppUpdateProgress((progress) => {
+        set({ appUpdateProgress: progress });
+      });
+      const result = await api.installAppUpdate(update);
+      set({
+        installingAppUpdate: false,
+        appUpdateProgress: {
+          stage: "completed",
+          downloadedBytes: update.assetSizeBytes ?? 0,
+          totalBytes: update.assetSizeBytes,
+          message: result.launchedInstaller
+            ? `Installer launched${result.checksumVerified ? " (SHA-256 verified)" : ""} — closing Wrangler to finish update...`
+            : `Downloaded installer to ${result.installerPath}`,
+        },
+      });
+      get().pushToast(
+        result.launchedInstaller
+          ? `Launching Wrangler v${result.version} installer...`
+          : `Downloaded Wrangler v${result.version} installer`,
+        "success"
+      );
+    } catch (err) {
+      set({ installingAppUpdate: false, appUpdateProgress: null });
+      get().pushToast(`App update failed: ${String(err)}`, "error");
+    } finally {
+      if (unlisten) unlisten();
     }
   },
 

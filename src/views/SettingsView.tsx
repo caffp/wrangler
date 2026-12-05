@@ -1,16 +1,21 @@
 import { useEffect, useState } from "react";
 import {
   CheckCircle2,
+  Download,
+  ExternalLink,
   FolderOpen,
   FolderPlus,
   FolderSearch,
   KeyRound,
+  Loader2,
+  RefreshCw,
   Save,
   ShieldCheck,
   Trash2,
 } from "lucide-react";
 import { TargetSelector } from "../components/TargetSelector";
 import { api } from "../lib/api";
+import { formatBytes, formatRelativeTime, renderMarkdown } from "../lib/markdown";
 import {
   DOWNLOAD_TARGETS,
   DOWNLOAD_TARGET_META,
@@ -51,11 +56,19 @@ export function SettingsView() {
   const installations = useAppStore((s) => s.installations);
   const settings = useAppStore((s) => s.settings);
   const dataDir = useAppStore((s) => s.dataDir);
+  const appVersion = useAppStore((s) => s.appVersion);
+  const appUpdateInfo = useAppStore((s) => s.appUpdateInfo);
+  const checkingAppUpdate = useAppStore((s) => s.checkingAppUpdate);
+  const installingAppUpdate = useAppStore((s) => s.installingAppUpdate);
+  const appUpdateProgress = useAppStore((s) => s.appUpdateProgress);
+
   const detectInstallations = useAppStore((s) => s.detectInstallations);
   const setActiveTarget = useAppStore((s) => s.setActiveTarget);
   const setDownloadTargetFolder = useAppStore((s) => s.setDownloadTargetFolder);
   const removeInstallation = useAppStore((s) => s.removeInstallation);
   const saveSettings = useAppStore((s) => s.saveSettings);
+  const checkForAppUpdate = useAppStore((s) => s.checkForAppUpdate);
+  const installAppUpdate = useAppStore((s) => s.installAppUpdate);
 
   const [draft, setDraft] = useState<AppSettings>(settings);
 
@@ -95,13 +108,25 @@ export function SettingsView() {
     });
   }
 
+  const progressPercent =
+    appUpdateProgress &&
+    appUpdateProgress.totalBytes &&
+    appUpdateProgress.totalBytes > 0
+      ? Math.min(
+          100,
+          Math.round(
+            (appUpdateProgress.downloadedBytes / appUpdateProgress.totalBytes) * 100
+          )
+        )
+      : null;
+
   return (
     <>
       <header className="view-header">
         <div className="view-heading">
           <h1>Settings</h1>
           <div className="view-subtitle">
-            Manage WoW download targets, addon sources, optional API tokens, and appearance
+            Manage WoW download targets, Wrangler updates, addon sources, optional API tokens, and appearance
           </div>
         </div>
         <div className="header-actions">
@@ -125,6 +150,179 @@ export function SettingsView() {
             </p>
           </section>
 
+          {/* Self-Contained Wrangler App Updates (GitHub Releases) */}
+          <section className="settings-section">
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 12,
+                flexWrap: "wrap",
+              }}
+            >
+              <div>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <h2>Wrangler App Updates</h2>
+                  <span className="source-tag mono">v{appVersion}</span>
+                  {appUpdateInfo && !appUpdateInfo.updateAvailable && (
+                    <span className="status-pill status-up_to_date">
+                      <CheckCircle2 size={11} />
+                      Up to Date
+                    </span>
+                  )}
+                  {appUpdateInfo?.updateAvailable && (
+                    <span className="status-pill status-update_available">
+                      v{appUpdateInfo.latestVersion} Ready
+                    </span>
+                  )}
+                </div>
+                <p style={{ marginTop: 3 }}>
+                  Checks GitHub Releases (<code>caffp/wrangler</code>) only when you click below,
+                  verifies SHA-256 checksums, and upgrades Wrangler in place without leaving the app.
+                </p>
+              </div>
+
+              <button
+                id="btn-check-app-update"
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={checkingAppUpdate || installingAppUpdate}
+                onClick={() => void checkForAppUpdate()}
+              >
+                {checkingAppUpdate ? (
+                  <Loader2 size={13} className="spin" />
+                ) : (
+                  <RefreshCw size={13} />
+                )}
+                {checkingAppUpdate ? "Checking GitHub..." : "Check for Wrangler Updates"}
+              </button>
+            </div>
+
+            {appUpdateInfo && (
+              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                  Last checked: <strong>{formatRelativeTime(appUpdateInfo.checkedAt)}</strong>
+                  {appUpdateInfo.publishedAt && (
+                    <> • Latest release published {formatRelativeTime(appUpdateInfo.publishedAt)}</>
+                  )}
+                </div>
+
+                {appUpdateInfo.updateAvailable && (
+                  <div
+                    className="toggle-row"
+                    style={{
+                      flexDirection: "column",
+                      alignItems: "stretch",
+                      gap: 12,
+                      borderColor: "var(--accent)",
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 12,
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontWeight: 600, fontSize: 13.5 }}>
+                          {appUpdateInfo.releaseName} (v{appUpdateInfo.currentVersion} → v
+                          {appUpdateInfo.latestVersion})
+                        </div>
+                        <div className="mono" style={{ fontSize: 11.5, color: "var(--text-muted)", marginTop: 2 }}>
+                          {appUpdateInfo.assetName
+                            ? `${appUpdateInfo.assetName}${
+                                appUpdateInfo.assetSizeBytes
+                                  ? ` • ${formatBytes(appUpdateInfo.assetSizeBytes)}`
+                                  : ""
+                              }${appUpdateInfo.checksumUrl ? " • SHA-256 verified" : ""}`
+                            : "No Windows installer asset attached to this release"}
+                        </div>
+                      </div>
+
+                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={() => api.openExternalUrl(appUpdateInfo.releaseUrl)}
+                        >
+                          <ExternalLink size={13} />
+                          View on GitHub
+                        </button>
+                        <button
+                          id="btn-install-app-update"
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          disabled={
+                            installingAppUpdate || !appUpdateInfo.assetDownloadUrl
+                          }
+                          onClick={() => void installAppUpdate()}
+                        >
+                          {installingAppUpdate ? (
+                            <Loader2 size={13} className="spin" />
+                          ) : (
+                            <Download size={13} />
+                          )}
+                          {installingAppUpdate
+                            ? "Installing Update..."
+                            : `Download & Install v${appUpdateInfo.latestVersion}`}
+                        </button>
+                      </div>
+                    </div>
+
+                    {appUpdateProgress && (
+                      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                        <div
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            fontSize: 12,
+                            color: "var(--text-secondary)",
+                          }}
+                        >
+                          <span>{appUpdateProgress.message}</span>
+                          <span className="mono">
+                            {progressPercent !== null
+                              ? `${progressPercent}% (${formatBytes(appUpdateProgress.downloadedBytes)})`
+                              : formatBytes(appUpdateProgress.downloadedBytes)}
+                          </span>
+                        </div>
+                        <div className="progress-track">
+                          <div
+                            className="progress-fill"
+                            style={{ width: `${progressPercent ?? 100}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {appUpdateInfo.releaseNotes && (
+                      <div
+                        className="markdown-preview selectable"
+                        style={{
+                          background: "var(--bg-surface)",
+                          border: "1px solid var(--border-subtle)",
+                          borderRadius: "var(--radius-md)",
+                          maxHeight: 200,
+                        }}
+                        dangerouslySetInnerHTML={{
+                          __html: renderMarkdown(appUpdateInfo.releaseNotes),
+                        }}
+                      />
+                    )}
+                  </div>
+                )}
+
+                {!appUpdateInfo.updateAvailable && appUpdateInfo.releaseNotes && (
+                  <p style={{ fontSize: 12 }}>{appUpdateInfo.releaseNotes}</p>
+                )}
+              </div>
+            )}
+          </section>
+
           {/* 3 Canonical WoW Download Targets */}
           <section className="settings-section">
             <div
@@ -140,7 +338,7 @@ export function SettingsView() {
                 <h2>Download Targets (WoW Retail, WoW Classic, WoW Forever)</h2>
                 <p>
                   Configure a dedicated addon download folder for each version of World of
-                  Warcraft. Your active selection persists across My Addons, Discover, and Notes.
+                  Warcraft. Your active selection persists across My Addons, Discover, Backups, and Notes.
                 </p>
               </div>
               <button type="button" className="btn btn-sm" onClick={detectInstallations}>

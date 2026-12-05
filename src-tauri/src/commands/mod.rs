@@ -2,18 +2,19 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use chrono::Utc;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_opener::OpenerExt;
 use uuid::Uuid;
 
 use crate::error::{AppResult, WranglerError};
 use crate::models::{
-    AddonFlagsPatch, AddonStatus, AppSettings, BackupRecord, BackupScope, DownloadTarget,
-    GameFlavor, GoogleDriveStatus, InstalledAddon, Note, ProviderError, ProviderKind,
-    ReleaseChannel, RestoreResult, SaveNoteRequest, SearchResult, UpdateCheckSummary,
-    WowInstallation, WtfSummary,
+    AddonFlagsPatch, AddonStatus, AppSettings, AppUpdateInfo, AppUpdateInstallResult,
+    AppUpdateProgress, BackupRecord, BackupScope, DownloadTarget, GameFlavor, GoogleDriveStatus,
+    InstalledAddon, Note, ProviderError, ProviderKind, ReleaseChannel, RestoreResult,
+    SaveNoteRequest, SearchResult, UpdateCheckSummary, WowInstallation, WtfSummary,
 };
 use crate::sync::gdrive::GoogleDriveClient;
+use crate::updater::{launch_windows_installer, CURRENT_APP_VERSION};
 use crate::wow::installer::{extract_addon_zip, uninstall_addon_folders};
 use crate::wow::scanner::{
     detect_wow_installations, inspect_wow_path, resolve_target_path,
@@ -683,4 +684,106 @@ pub async fn delete_gdrive_backup(
     let token = state.gdrive.ensure_fresh_access_token(&mut creds).await?;
     state.db.save_gdrive_credentials(&creds)?;
     state.gdrive.delete_backup(&token, &file_id).await
+}
+
+// ── Wrangler Self-Update via GitHub Releases (Strictly User-Initiated) ────────
+
+#[tauri::command]
+pub fn get_app_version() -> String {
+    CURRENT_APP_VERSION.to_string()
+}
+
+#[tauri::command]
+pub async fn check_app_update(state: State<'_, AppState>) -> AppResult<AppUpdateInfo> {
+    let settings = state.db.get_settings()?;
+    state
+        .updater
+        .check_for_update(CURRENT_APP_VERSION, settings.github_token.as_deref())
+        .await
+}
+
+#[tauri::command]
+pub async fn install_app_update(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    update: AppUpdateInfo,
+) -> AppResult<AppUpdateInstallResult> {
+    let settings = state.db.get_settings()?;
+    let target_dir = std::env::temp_dir()
+        .join("wrangler-updates")
+        .join(&update.latest_version);
+
+    let _ = app.emit(
+        "app-update-progress",
+        AppUpdateProgress {
+            stage: "downloading".into(),
+            downloaded_bytes: 0,
+            total_bytes: update.asset_size_bytes,
+            message: format!("Downloading Wrangler v{}...", update.latest_version),
+        },
+    );
+
+    let app_for_progress = app.clone();
+    let version_for_progress = update.latest_version.clone();
+    let mut last_emitted: u64 = 0;
+
+    let (installer_path, sha256, checksum_verified) = state
+        .updater
+        .download_and_verify_installer(
+            &update,
+            &target_dir,
+            settings.github_token.as_deref(),
+            |downloaded, total| {
+                // Throttle progress events (~128 KB steps) to keep IPC smooth
+                if downloaded.saturating_sub(last_emitted) >= 131_072
+                    || total.is_some_and(|t| downloaded >= t)
+                {
+                    last_emitted = downloaded;
+                    let _ = app_for_progress.emit(
+                        "app-update-progress",
+                        AppUpdateProgress {
+                            stage: "downloading".into(),
+                            downloaded_bytes: downloaded,
+                            total_bytes: total,
+                            message: format!("Downloading Wrangler v{version_for_progress}..."),
+                        },
+                    );
+                }
+            },
+        )
+        .await?;
+
+    let _ = app.emit(
+        "app-update-progress",
+        AppUpdateProgress {
+            stage: "launching".into(),
+            downloaded_bytes: update.asset_size_bytes.unwrap_or(0),
+            total_bytes: update.asset_size_bytes,
+            message: if checksum_verified {
+                "SHA-256 verified — launching installer...".into()
+            } else {
+                "Download complete — launching installer...".into()
+            },
+        },
+    );
+
+    let launched_installer = launch_windows_installer(&installer_path)?;
+
+    if launched_installer {
+        // Yield briefly so the IPC response reaches the UI before exiting so Windows
+        // releases Wrangler.exe file locks for a seamless in-place upgrade.
+        let app_exit = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(450)).await;
+            app_exit.exit(0);
+        });
+    }
+
+    Ok(AppUpdateInstallResult {
+        version: update.latest_version,
+        installer_path: installer_path.to_string_lossy().to_string(),
+        sha256,
+        checksum_verified,
+        launched_installer,
+    })
 }

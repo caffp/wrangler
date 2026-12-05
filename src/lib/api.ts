@@ -1,10 +1,14 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { openPath, openUrl } from "@tauri-apps/plugin-opener";
 
 import type {
   AddonFlagsPatch,
   AppSettings,
+  AppUpdateInfo,
+  AppUpdateInstallResult,
+  AppUpdateProgress,
   BackupRecord,
   BackupScope,
   BatchUpdateResult,
@@ -197,6 +201,25 @@ export const api = {
 
   deleteGdriveBackup: (fileId: string): Promise<void> =>
     invoke("delete_gdrive_backup", { fileId }),
+
+  // Wrangler Self-Update via GitHub Releases (strictly user-initiated)
+  getAppVersion: (): Promise<string> => invoke("get_app_version"),
+
+  checkAppUpdate: (): Promise<AppUpdateInfo> => invoke("check_app_update"),
+
+  installAppUpdate: (update: AppUpdateInfo): Promise<AppUpdateInstallResult> =>
+    invoke("install_app_update", { update }),
+
+  onAppUpdateProgress: async (
+    handler: (progress: AppUpdateProgress) => void
+  ): Promise<UnlistenFn> => {
+    if (!isTauriRuntime()) {
+      return () => {};
+    }
+    return listen<AppUpdateProgress>("app-update-progress", (event) => {
+      handler(event.payload);
+    });
+  },
 
   // OS helpers
   pickFolder: async (title = "Select World of Warcraft Folder"): Promise<string | null> => {

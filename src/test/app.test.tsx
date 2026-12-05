@@ -26,13 +26,16 @@ describe("Wrangler UI, 3 Download Targets & Manual-Only Guarantees", () => {
     });
   });
 
-  it("never calls checkUpdates automatically on mount", () => {
-    const spy = vi.spyOn(api, "checkUpdates");
+  it("never calls checkUpdates or checkAppUpdate automatically on mount", () => {
+    const addonSpy = vi.spyOn(api, "checkUpdates");
+    const appSpy = vi.spyOn(api, "checkAppUpdate");
     render(<App />);
     expect(screen.getByRole("heading", { name: "My Addons" })).toBeInTheDocument();
     expect(screen.getByText(/Manual updates only/i)).toBeInTheDocument();
-    expect(spy).not.toHaveBeenCalled();
-    spy.mockRestore();
+    expect(addonSpy).not.toHaveBeenCalled();
+    expect(appSpy).not.toHaveBeenCalled();
+    addonSpy.mockRestore();
+    appSpy.mockRestore();
   });
 
   it("exposes all 3 WoW download targets (WoW Retail, WoW Classic, WoW Forever) and persists selection across views and restarts", () => {
@@ -238,5 +241,35 @@ describe("Wrangler UI, 3 Download Targets & Manual-Only Guarantees", () => {
     fireEvent.click(screen.getByRole("tab", { name: /\.toc Inspector/i }));
     expect(screen.getByText("ElvUI_Mainline.toc")).toBeInTheDocument();
     expect(screen.getByText("120000")).toBeInTheDocument();
+  });
+
+  it("renders available Wrangler GitHub release with release notes and Download & Install button in Settings", () => {
+    useAppStore.setState({
+      activeView: "settings",
+      bootstrapped: true,
+      appVersion: "0.1.0",
+      appUpdateInfo: {
+        currentVersion: "0.1.0",
+        latestVersion: "0.2.0",
+        updateAvailable: true,
+        releaseName: "Wrangler v0.2.0",
+        releaseNotes: "### Highlights\n- Self-contained updater",
+        releaseUrl: "https://github.com/caffp/wrangler/releases/tag/v0.2.0",
+        publishedAt: "2026-12-04T18:00:00Z",
+        assetName: "Wrangler_0.2.0_x64-setup.exe",
+        assetDownloadUrl: "https://github.com/caffp/wrangler/releases/download/v0.2.0/Wrangler_0.2.0_x64-setup.exe",
+        assetSizeBytes: 5_242_880,
+        checksumUrl: "https://github.com/caffp/wrangler/releases/download/v0.2.0/SHA256SUMS.txt",
+        checkedAt: "2026-12-04T18:05:00Z",
+      },
+    });
+
+    render(<App />);
+    expect(screen.getByText(/Wrangler App Updates/i)).toBeInTheDocument();
+    expect(screen.getByText(/Wrangler v0\.2\.0/i)).toBeInTheDocument();
+    expect(screen.getByText(/Self-contained updater/i)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Download & Install v0\.2\.0/i })
+    ).toBeEnabled();
   });
 });

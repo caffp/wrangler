@@ -19,6 +19,7 @@ An ad-free, user-controlled **World of Warcraft** addon manager for **Windows 11
   - **Direct URL Install** — paste a GitHub repo, WoWInterface page, TukUI link, or direct `.zip` URL
 - **3 Persistent Download Targets**: Dedicated download folders and a synchronized WoW version dropdown (**WoW Retail**, **WoW Classic**, and **WoW Forever**) that persists across **My Addons**, **Discover**, **Backups**, **Install from URL**, **Notes**, **Settings**, and app restarts.
 - **Free Ad-Free Google Drive & Local Addon Variable Sync**: Back up and restore `WTF/SavedVariables` (or full `WTF` including macros & keybinds) directly to your own Google Drive (`Wrangler Backups` folder via direct OAuth 2.0 PKCE loopback & `drive.file` scope — zero third-party servers, zero telemetry) or to any local / Google Drive for Desktop synced folder, with automatic pre-restore safety snapshots.
+- **Self-Contained GitHub Releases Updater**: Manually check GitHub Releases for newer Wrangler versions from **Settings → Wrangler App Updates**, view release notes in-app, download with live progress, verify SHA-256 checksums against `SHA256SUMS.txt`, and launch the Windows 11 installer automatically to upgrade in place.
 - **Safe Extraction & Uninstall**: Zip-slip path validation, automatic multi-folder addon grouping (e.g., `ElvUI` + `ElvUI_Options` + `ElvUI_Libraries`), and **never touches `WTF/SavedVariables`**.
 - **Notes & Scratchpad**: Split-view Markdown editor with live preview, Lua & `/macro` snippet buttons, tags, pinning, and per-addon linked notes.
 
@@ -38,10 +39,10 @@ pnpm test
 pnpm tauri dev
 ```
 
-### Building Windows 11 Installers (`.msi` & `.exe`)
+### Building & Publishing Windows 11 Releases (`.msi` & `.exe`)
 
 ```bash
 pnpm tauri build --bundles msi,nsis
 ```
 
-GitHub Actions (`.github/workflows/build.yml`) also automatically tests every commit and builds Windows 11 `.msi` and NSIS `.exe` installer artifacts on `windows-latest`.
+GitHub Actions (`.github/workflows/build.yml`) automatically tests every commit and builds Windows 11 `.msi` and NSIS `.exe` installers plus `SHA256SUMS.txt` on `windows-latest`. Pushing a version tag (e.g., `git tag v0.2.0 && git push origin v0.2.0`) automatically publishes a GitHub Release that Wrangler's built-in updater can check, verify, and install directly.

@@ -4,6 +4,7 @@ pub mod error;
 pub mod models;
 pub mod providers;
 pub mod sync;
+pub mod updater;
 pub mod wow;
 
 use std::path::PathBuf;
@@ -11,11 +12,13 @@ use std::path::PathBuf;
 use db::Database;
 use providers::Aggregator;
 use sync::gdrive::GoogleDriveClient;
+use updater::AppUpdater;
 
 pub struct AppState {
     pub db: Database,
     pub aggregator: Aggregator,
     pub gdrive: GoogleDriveClient,
+    pub updater: AppUpdater,
     pub data_dir: String,
 }
 
@@ -36,11 +39,13 @@ pub fn run() {
         db,
         aggregator: Aggregator::new(),
         gdrive: GoogleDriveClient::new(),
+        updater: AppUpdater::new(),
         data_dir: data_dir.to_string_lossy().to_string(),
     };
 
     // NOTE: Wrangler intentionally starts NO background timers and makes ZERO
-    // automatic network requests on launch. All update checks and cloud syncs are user-initiated.
+    // automatic network requests on launch. All addon checks, app update checks,
+    // and cloud syncs are strictly user-initiated.
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -83,6 +88,9 @@ pub fn run() {
             commands::upload_gdrive_backup,
             commands::restore_gdrive_backup,
             commands::delete_gdrive_backup,
+            commands::get_app_version,
+            commands::check_app_update,
+            commands::install_app_update,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Wrangler");
