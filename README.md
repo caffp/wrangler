@@ -2,6 +2,16 @@
 
 An ad-free, user-controlled **World of Warcraft** addon manager for **Windows 11**, built with **Tauri v2** (Rust + React/TypeScript).
 
+## Download for Windows 11
+
+No compiling required — grab the latest ready-to-run installer directly from GitHub Releases:
+
+- **Recommended (`.exe` Installer)**: [Download Wrangler-Setup.exe](https://github.com/caffp/wrangler/releases/latest/download/Wrangler-Setup.exe)
+- **Windows MSI (`.msi` Installer)**: [Download Wrangler.msi](https://github.com/caffp/wrangler/releases/latest/download/Wrangler.msi)
+- **All Releases & Changelogs**: [GitHub Releases](https://github.com/caffp/wrangler/releases/latest) • [SHA256SUMS.txt](https://github.com/caffp/wrangler/releases/latest/download/SHA256SUMS.txt)
+
+*(Once installed, you can check for and install future Wrangler updates right inside **Settings → Wrangler App Updates** without needing to visit GitHub again.)*
+
 ## Philosophy
 
 - **Zero Ads & Zero Telemetry**: No ad networks, no Overwolf SDK, no tracking, no background phone-home.
