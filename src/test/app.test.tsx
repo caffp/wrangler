@@ -273,6 +273,35 @@ describe("Wrangler UI, 3 Download Targets & Manual-Only Guarantees", () => {
     ).toBeEnabled();
   });
 
+  it("renders formatted Markdown Release Notes when Wrangler is already up to date", () => {
+    useAppStore.setState({
+      activeView: "settings",
+      bootstrapped: true,
+      appVersion: "0.1.0",
+      appUpdateInfo: {
+        currentVersion: "0.1.0",
+        latestVersion: "0.1.0",
+        updateAvailable: false,
+        releaseName: "Wrangler v0.1.0",
+        releaseNotes: "### What's New\n- Clean release notes rendering",
+        releaseUrl: "https://github.com/caffp/wrangler/releases/tag/v0.1.0",
+        publishedAt: "2026-12-04T18:00:00Z",
+        assetName: "Wrangler-Setup.exe",
+        assetDownloadUrl: null,
+        assetSizeBytes: null,
+        checksumUrl: null,
+        checkedAt: "2026-12-05T18:00:00Z",
+      },
+    });
+
+    render(<App />);
+    expect(screen.getByText("Release Notes (v0.1.0)")).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "What's New" })
+    ).toBeInTheDocument();
+    expect(screen.getByText("Clean release notes rendering")).toBeInTheDocument();
+  });
+
   it("renders MirrorView plan with Available pre-selected, Unavailable disabled, and SavedVariables toggle", () => {
     const planSpy = vi.spyOn(api, "planMirror");
     useAppStore.setState({

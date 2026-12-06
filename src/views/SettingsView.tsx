@@ -317,7 +317,40 @@ export function SettingsView() {
                 )}
 
                 {!appUpdateInfo.updateAvailable && appUpdateInfo.releaseNotes && (
-                  <p style={{ fontSize: 12 }}>{appUpdateInfo.releaseNotes}</p>
+                  <div className="field-group">
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 8,
+                      }}
+                    >
+                      <span className="field-label">
+                        Release Notes (v{appUpdateInfo.latestVersion})
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => api.openExternalUrl(appUpdateInfo.releaseUrl)}
+                      >
+                        <ExternalLink size={12} />
+                        View on GitHub
+                      </button>
+                    </div>
+                    <div
+                      className="markdown-preview selectable"
+                      style={{
+                        background: "var(--bg-surface-elevated)",
+                        border: "1px solid var(--border-subtle)",
+                        borderRadius: "var(--radius-md)",
+                        maxHeight: 200,
+                      }}
+                      dangerouslySetInnerHTML={{
+                        __html: renderMarkdown(appUpdateInfo.releaseNotes),
+                      }}
+                    />
+                  </div>
                 )}
               </div>
             )}

@@ -102,6 +102,7 @@ jobs:
           $repo = "${{ github.repository }}"
           $baseUrl = "https://github.com/$repo/releases/download/$tag"
           $headerLines = @(
+            "<!-- wrangler-downloads:start -->",
             "## Download Wrangler $tag for Windows 11",
             "",
             "No compiling required — pick either installer below:",
@@ -113,6 +114,7 @@ jobs:
             "| **Checksums** | [SHA256SUMS.txt]($baseUrl/SHA256SUMS.txt) | SHA-256 verification hashes for all installers |",
             "",
             "---",
+            "<!-- wrangler-downloads:end -->",
             ""
           )
           $generated = gh api "repos/$repo/releases/generate-notes" -f tag_name="$tag" --jq .body

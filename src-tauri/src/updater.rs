@@ -98,6 +98,34 @@ fn select_checksum_asset(assets: &[GhAsset]) -> Option<&GhAsset> {
     })
 }
 
+/// Strip the GitHub-only installer download table from a release body so the in-app
+/// updater displays clean release notes only.
+pub fn extract_release_notes(raw_body: &str) -> String {
+    let mut text = raw_body.replace("\r\n", "\n");
+
+    // 1. Strip explicit marker block if present
+    const START_MARKER: &str = "<!-- wrangler-downloads:start -->";
+    const END_MARKER: &str = "<!-- wrangler-downloads:end -->";
+    if let (Some(start), Some(end)) = (text.find(START_MARKER), text.find(END_MARKER)) {
+        if end > start {
+            let before = &text[..start];
+            let after = &text[end + END_MARKER.len()..];
+            text = format!("{before}\n{after}");
+        }
+    }
+
+    // 2. Also strip legacy v0.1.0 header (`## Download Wrangler ...` through first `---`)
+    let trimmed = text.trim_start();
+    if trimmed.starts_with("## Download Wrangler") {
+        if let Some(sep_idx) = trimmed.find("\n---") {
+            let after_sep = &trimmed[sep_idx + 4..];
+            text = after_sep.trim_start_matches(['-', '\n', ' ']).to_string();
+        }
+    }
+
+    text.trim().to_string()
+}
+
 fn parse_expected_sha256(checksum_text: &str, asset_name: &str) -> Option<String> {
     let target_lower = asset_name.to_ascii_lowercase();
     for line in checksum_text.lines() {
@@ -267,7 +295,7 @@ impl AppUpdater {
                 .name
                 .filter(|n| !n.trim().is_empty())
                 .unwrap_or_else(|| release.tag_name.clone()),
-            release_notes: release.body.unwrap_or_default(),
+            release_notes: extract_release_notes(release.body.as_deref().unwrap_or_default()),
             release_url: release.html_url,
             published_at: release.published_at,
             asset_name: installer.map(|a| a.name.clone()),
@@ -547,5 +575,19 @@ mod tests {
         let info = updater.check_for_update("0.1.0", None).await.unwrap();
         assert!(!info.update_available);
         assert_eq!(info.latest_version, "0.1.0");
+    }
+
+    #[test]
+    fn test_extract_release_notes_strips_download_table() {
+        let legacy = "## Download Wrangler v0.1.0 for Windows 11\n\n| Installer | Direct Download |\n| :--- | :--- |\n| .exe | link |\n\n---\n\n### What's Changed\n- Fixed Discover overlap\n- Added cross-version mirroring";
+        let cleaned = extract_release_notes(legacy);
+        assert!(!cleaned.contains("Download Wrangler"));
+        assert!(!cleaned.contains("| Installer |"));
+        assert!(cleaned.contains("### What's Changed"));
+        assert!(cleaned.contains("Fixed Discover overlap"));
+
+        let marked = "<!-- wrangler-downloads:start -->\n## Download Wrangler v0.2.0\n| a | b |\n<!-- wrangler-downloads:end -->\n\n## Release Notes\n- Faster updates";
+        let cleaned_marked = extract_release_notes(marked);
+        assert_eq!(cleaned_marked, "## Release Notes\n- Faster updates");
     }
 }

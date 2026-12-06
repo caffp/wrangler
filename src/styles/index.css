@@ -1096,6 +1096,15 @@ textarea {
   background: transparent;
 }
 
+.markdown-preview a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.markdown-preview a:hover {
+  text-decoration: underline;
+}
+
 /* ── Settings Layout ───────────────────────────────────────────────────────── */
 
 .settings-grid {
