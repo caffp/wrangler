@@ -1,7 +1,7 @@
 {
   "name": "wrangler",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Ad-free, user-controlled World of Warcraft addon manager for Windows 11",
   "type": "module",
   "scripts": {

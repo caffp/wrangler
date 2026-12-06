@@ -269,7 +269,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
   notes: [],
   selectedNoteId: null,
 
-  appVersion: "0.1.0",
+  appVersion: "0.1.1",
   appUpdateInfo: null,
   checkingAppUpdate: false,
   installingAppUpdate: false,

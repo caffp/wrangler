@@ -51,6 +51,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: pnpm/action-setup@v4
         with:
@@ -117,8 +119,21 @@ jobs:
             "<!-- wrangler-downloads:end -->",
             ""
           )
-          $generated = gh api "repos/$repo/releases/generate-notes" -f tag_name="$tag" --jq .body
-          (($headerLines -join "`n") + "`n" + $generated) | Set-Content -Path release-notes.md -Encoding utf8
+          $prevTag = git describe --tags --abbrev=0 "$tag^" 2>$null
+          if ($LASTEXITCODE -eq 0 -and $prevTag) {
+            $commits = git log "$prevTag..$tag" --pretty=format:"- %s" --no-merges
+            $compareUrl = "https://github.com/$repo/compare/$prevTag...$tag"
+            $releaseBody = @(
+              "### What's Changed",
+              "",
+              ($commits -join "`n"),
+              "",
+              "**Full Changelog**: [$prevTag...$tag]($compareUrl)"
+            ) -join "`n"
+          } else {
+            $releaseBody = gh api "repos/$repo/releases/generate-notes" -f tag_name="$tag" --jq .body
+          }
+          (($headerLines -join "`n") + "`n" + $releaseBody) | Set-Content -Path release-notes.md -Encoding utf8
 
           gh release view $tag 2>$null
           if ($LASTEXITCODE -eq 0) {
